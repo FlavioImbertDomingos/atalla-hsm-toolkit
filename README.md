@@ -3,10 +3,15 @@
 Automation and monitoring for Utimaco Atalla payment HSMs (AT1000, and the Ax160 units still in service).
 Three parts that share one mock HSM and one test suite:
 
+![The probe, the exporter and Ansible around a fleet of three Atallas: a healthy fleet, one unit on the wrong MFK, then a full MFK change](docs/img/atalla-toolkit-3d.gif)
+
+The loop above is rendered from an interactive 3D page, [docs/3d/index.html](docs/3d/index.html).
+[docs/ANIMATION.md](docs/ANIMATION.md) explains each scene and how to open the page or regenerate the GIF.
+
 | Part | What it does |
 | --- | --- |
 | `probe/probe_atalla.py` | Synthetic transaction from the auth host: echo, MFK check digits against the ceremony record, a stored key that must still open, key generation, a PIN translation. Stdlib Python, one file, JSON out, Prometheus textfile out. |
-| `exporter/` | Prometheus exporter for a fleet of Atallas: host port health and latency, identity, MFK and pending MFK check digits, self test, TLS certificate expiry. 20 alert rules with `promtool` tests, a Grafana dashboard. |
+| `exporter/` | Prometheus exporter for a fleet of Atallas: host port health and latency, identity, MFK and pending MFK check digits, self test, TLS certificate expiry. 16 alerts and 4 recording rules with `promtool` tests, a Grafana dashboard. |
 | `ansible_collections/flavioimbertdomingos/atalla` | Ansible modules and playbooks: facts, fleet MFK consistency, key inventory reconciliation, and an MFK change (9E translate, 9F promote) run as code with interlocks. Roles that deploy the probe and the exporter. |
 
 [![CI](https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/actions/workflows/ci.yml)
@@ -163,7 +168,8 @@ make rules      # promtool check + 7 alert rule test groups
 make lint
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). To change the 3D animation,
+edit `docs/3d/index.html` and run `python3 scripts/render_animation.py` ([docs/ANIMATION.md](docs/ANIMATION.md)).
 
 ## License
 

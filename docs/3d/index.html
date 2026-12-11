@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>atalla-hsm-toolkit in 3D</title>
+<style>
+  :root { --bg: #0b1020; --fg: #e6ebf5; --muted: #8b95ad; --line: #1f2a44; --accent: #3ddc84; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; }
+  .title { position: fixed; top: 18px; left: 22px; pointer-events: none; }
+  .title .name { font-size: 20px; font-weight: 700; letter-spacing: .2px; }
+  .title .sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .caption { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); width: min(880px, 92vw);
+    background: rgba(11, 16, 32, .82); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px;
+    backdrop-filter: blur(6px); pointer-events: none; }
+  .caption .step { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.2px; }
+  .caption .head { font-size: 19px; font-weight: 700; margin: 3px 0 5px; }
+  .caption .body { font-size: 14.5px; line-height: 1.45; color: #c8d0e2; }
+  .caption .cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--accent); margin-top: 6px; }
+  .bar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(880px, 92vw); height: 18px; }
+  .bar .track { position: absolute; top: 7px; left: 0; right: 0; height: 4px; background: var(--line); border-radius: 2px; }
+  .bar .fill { position: absolute; top: 7px; left: 0; height: 4px; background: var(--accent); border-radius: 2px; }
+  .bar .tick { position: absolute; top: 3px; width: 2px; height: 12px; background: #34405e; }
+  .controls { position: fixed; top: 18px; right: 22px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
+  .controls button { background: #141c33; color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+  .controls button:hover { border-color: #3a4a72; }
+  .controls button.on { border-color: var(--accent); color: var(--accent); }
+  .legend { position: fixed; top: 66px; left: 22px; font-size: 12px; color: var(--muted); line-height: 1.7; pointer-events: none; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
+  body.capture .controls { display: none; }
+  .hint { position: fixed; right: 22px; bottom: 6px; font-size: 11px; color: #56617d; }
+  body.capture .hint { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div class="title"><div class="name">atalla-hsm-toolkit</div><div class="sub">Probe, exporter and Ansible around a fleet of Atalla payment HSMs</div></div>
+<div class="legend">
+  <div><i style="background:#3ddc84"></i>transaction from the probe</div>
+  <div><i style="background:#4c8dff"></i>exporter scrape (00, 9A)</div>
+  <div><i style="background:#ffb020"></i>Ansible (9E, 9F)</div>
+</div>
+<div class="controls" id="controls"></div>
+<div class="caption"><div class="step" id="cStep"></div><div class="head" id="cHead"></div><div class="body" id="cBody"></div><div class="cmd" id="cCmd"></div></div>
+<div class="bar" id="bar"><div class="track"></div><div class="fill" id="fill"></div></div>
+<div class="hint">drag to orbit, scroll to zoom, space to pause</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const CAPTURE = new URLSearchParams(location.search).has("capture");
+if (CAPTURE) document.body.classList.add("capture");
+
+// ----------------------------------------------------------------- the story
+const C = { ok: 0x3ddc84, bad: 0xff4d4f, pend: 0xffb020, neu: 0x22d3ee, scrape: 0x4c8dff, key: 0xd7e0f0 };
+const OLD = "08D7B4", NEW = "422A26", WRONG = "EB7A8D";
+const PHASES = [
+  { t: 0, step: "1 of 7", head: "Healthy fleet",
+    body: "Three Atallas hold the same MFK. The probe on the auth host makes real transactions (echo, MFK check, stored key, PIN translate); the exporter scrapes 00, 9A ID and 9A KEY.",
+    cmd: "probe_atalla.py --expect-mfk-check 08D7B4 --generate --pin" },
+  { t: 6, step: "2 of 7", head: "One unit on the wrong MFK",
+    body: "dal-hsm-01 was restored from the wrong Backup Operator cards. Its stored keys stop opening, the probe fails on it, and AtallaFleetMfkDiverged fires because the fleet now holds two MFKs.",
+    cmd: "ansible-playbook flavioimbertdomingos.atalla.fleet_compare  ->  DIFFERS: mfk, mfk_vs_ceremony" },
+  { t: 11, step: "3 of 7", head: "Back in line",
+    body: "The unit is restored onto the right MFK. Probe, exporter and fleet check all agree again.",
+    cmd: "fleet_compare  ->  OK, OK, OK" },
+  { t: 12.5, step: "4 of 7", head: "New MFK loaded as pending",
+    body: "The security administrators load the new MFK on every unit from the SCA, under dual control. Preflight refuses to start until every unit shows the pending check digits from the ceremony record.",
+    cmd: "mfk_rotation -t preflight   (current 08D7B4, pending 422A26 on every unit)" },
+  { t: 15.5, step: "5 of 7", head: "9E: translate the key inventory",
+    body: "Each AKB in the inventory is re-encrypted from the current MFK to the pending MFK. Every key must come back with its recorded check digits before the new inventory file is written.",
+    cmd: "atalla_mfk_translate  ->  4 keys translated, written 0600" },
+  { t: 19.5, step: "6 of 7", head: "9F: promote one unit at a time",
+    body: "With atalla_confirm_promote=YES, each unit is drained, promoted and proven with the new keys before the next one is touched. One failure stops the change everywhere.",
+    cmd: "mfk_rotation -e atalla_confirm_promote=YES   (serial: 1, any_errors_fatal)" },
+  { t: 25, step: "7 of 7", head: "Fleet on the new MFK",
+    body: "Every unit reports 422A26 with nothing pending, the new inventory reconciles on every unit, the old one fails everywhere, and a change record is written for the ticket.",
+    cmd: "fleet_compare + key_inventory_check  ->  OK" },
+];
+const T = 28;
+const PROMOTE_AT = [20.2, 22.0, 23.8];
+
+// ----------------------------------------------------------------- renderer
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: CAPTURE });
+renderer.setPixelRatio(CAPTURE ? 1 : Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1020);
+scene.fog = new THREE.Fog(0x0b1020, 24, 44);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 200);
+const target = new THREE.Vector3(0, 0.8, 1.6);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a2440, 1.4));
+const fillLight = new THREE.DirectionalLight(0x9fb8ff, 0.7);
+fillLight.position.set(4, 5, 14);
+scene.add(fillLight);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-6, 14, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 12, bottom: -10 });
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(70, 64), new THREE.MeshStandardMaterial({ color: 0x0a1020, roughness: 1, envMapIntensity: 0.15 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(60, 60, 0x1e2a48, 0x16203a);
+grid.position.y = 0.002;
+scene.add(grid);
+
+// ----------------------------------------------------------------- helpers
+const metal = (c = 0x2a3350) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.35, roughness: 0.42 });
+function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+// light sources keep their exact colour: black albedo, emissive colour, no tone mapping
+function glow(color) { return new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 1, roughness: 0.4, toneMapped: false }); }
+
+function label(lines, scale = 1) {
+  const cv = document.createElement("canvas");
+  cv.width = 512; cv.height = 160;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(3.2 * scale, 1.0 * scale, 1);
+  let last = "";
+  sp.set = (rows) => {
+    const key = JSON.stringify(rows);
+    if (key === last) return;
+    last = key;
+    const g = cv.getContext("2d");
+    g.clearRect(0, 0, 512, 160);
+    g.fillStyle = "rgba(11,16,32,0.86)";
+    g.strokeStyle = rows[0].border || "#2b3858";
+    g.lineWidth = 4;
+    g.beginPath(); g.roundRect(6, 6, 500, 148, 22); g.fill(); g.stroke();
+    rows.forEach((r, i) => {
+      g.fillStyle = r.color || "#e6ebf5";
+      g.font = `${r.bold ? 700 : 500} ${r.size || 34}px ui-sans-serif, Helvetica, Arial, sans-serif`;
+      g.textAlign = "center";
+      g.fillText(r.text, 256, 60 + i * 52);
+    });
+    tex.needsUpdate = true;
+  };
+  sp.set(lines);
+  return sp;
+}
+const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+
+// ----------------------------------------------------------------- the HSMs
+const HSM_X = [-3.4, 0, 3.4];
+const NAMES = ["phx-hsm-01", "phx-hsm-02", "dal-hsm-01"];
+const hsms = HSM_X.map((x, i) => {
+  const g = new THREE.Group();
+  g.position.set(x, 0, 0);
+  g.add(box(2.8, 0.5, 2.2, metal(0x2a3552), 0, 0.25, 0));                 // plinth
+  for (let u = 0; u < 2; u++) {                                              // two rack units
+    const body = box(2.6, 0.42, 2.0, metal(u ? 0x56648e : 0x4a5880), 0, 0.75 + u * 0.46, 0);
+    g.add(body);
+    g.add(box(2.5, 0.06, 0.02, metal(0x0f1526), 0, 0.75 + u * 0.46 + 0.12, 1.01)); // vent slot
+  }
+  const ledMat = glow(C.ok);
+  const led = box(1.6, 0.08, 0.04, ledMat, -0.3, 1.21, 1.02);
+  g.add(led);
+  const dots = [0, 1, 2].map((k) => { const d = box(0.09, 0.09, 0.04, glow(C.ok), 0.75 + k * 0.17, 0.75, 1.02); g.add(d); return d; });
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.05, 12, 64), glow(C.pend));
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 2.05;
+  g.add(halo);
+  const pulse = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.12, 64), new THREE.MeshBasicMaterial({ color: C.neu, transparent: true, side: THREE.DoubleSide }));
+  pulse.rotation.x = -Math.PI / 2;
+  pulse.position.y = 0.52;
+  g.add(pulse);
+  const lab = label([{ text: NAMES[i], bold: true }, { text: "MFK " + OLD }]);
+  lab.position.set(0, 2.85, 0);
+  g.add(lab);
+  scene.add(g);
+  return { g, led, ledMat, dots, halo, pulse, lab, port: new THREE.Vector3(x, 1.0, 1.0) };
+});
+
+// ----------------------------------------------------------------- auth host with the probe
+const auth = new THREE.Group();
+auth.position.set(-7.2, 0, 4.2);
+auth.rotation.y = 0.55;
+auth.add(box(1.2, 2.3, 1.5, metal(0x4a5880), 0, 1.15, 0));
+for (let k = 0; k < 5; k++) auth.add(box(0.9, 0.05, 0.02, metal(0x0f1526), 0, 0.6 + k * 0.32, 0.76));
+const authLed = box(0.12, 0.12, 0.04, glow(C.ok), 0.35, 2.05, 0.77);
+auth.add(authLed);
+const authLab = label([{ text: "auth host", bold: true }, { text: "probe_atalla.py", color: "#8b95ad" }], 0.9);
+authLab.position.set(0, 3.05, 0);
+auth.add(authLab);
+scene.add(auth);
+const authPort = new THREE.Vector3(-6.9, 1.6, 4.4);
+
+// ----------------------------------------------------------------- monitoring: exporter + Prometheus + Grafana
+const mon = new THREE.Group();
+mon.position.set(7.2, 0, 4.2);
+mon.rotation.y = -0.55;
+mon.add(box(0.25, 1.4, 0.25, metal(0x1a2238), 0, 0.7, 0));
+mon.add(box(1.2, 0.08, 0.8, metal(0x1a2238), 0, 0.04, 0));
+mon.add(box(2.9, 1.8, 0.12, metal(0x3a4668), 0, 2.15, 0));
+const scr = document.createElement("canvas");
+scr.width = 640; scr.height = 380;
+const scrTex = new THREE.CanvasTexture(scr);
+scrTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.6), new THREE.MeshBasicMaterial({ map: scrTex }));
+screen.position.set(0, 2.15, 0.07);
+mon.add(screen);
+const monLab = label([{ text: "atalla-exporter", bold: true }, { text: "Prometheus, Grafana", color: "#8b95ad" }], 0.9);
+monLab.position.set(0, 3.65, 0);
+mon.add(monLab);
+scene.add(mon);
+const monPort = new THREE.Vector3(6.9, 2.0, 4.4);
+let scrKey = "";
+function drawScreen(state) {
+  const key = JSON.stringify(state);
+  if (key === scrKey) return;
+  scrKey = key;
+  const g = scr.getContext("2d");
+  g.fillStyle = "#0c1326"; g.fillRect(0, 0, 640, 380);
+  g.fillStyle = "#8b95ad"; g.font = "600 26px ui-sans-serif, Helvetica, Arial"; g.fillText("Atalla payment HSMs", 24, 42);
+  state.units.forEach((u, i) => {
+    const y = 92 + i * 62;
+    g.fillStyle = u.color; g.beginPath(); g.arc(40, y - 9, 12, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#e6ebf5"; g.font = "500 26px ui-sans-serif, Helvetica, Arial"; g.fillText(NAMES[i], 66, y);
+    g.fillStyle = u.color; g.font = "600 26px ui-monospace, Menlo, monospace"; g.fillText(u.mfk + (u.pmfk ? "  > " + u.pmfk : ""), 290, y);
+  });
+  g.fillStyle = state.alert ? "#3a1218" : "#0f2a1e";
+  g.fillRect(16, 292, 608, 70);
+  g.fillStyle = state.alert ? "#ff6b6e" : "#3ddc84";
+  g.font = "700 25px ui-sans-serif, Helvetica, Arial";
+  g.fillText(state.alert || "no alerts firing", 32, 336);
+  scrTex.needsUpdate = true;
+}
+
+// ----------------------------------------------------------------- Ansible controller and key inventory
+const ctl = new THREE.Group();
+ctl.position.set(0, 0, 6.6);
+ctl.add(box(3.2, 0.7, 1.4, metal(0x34405f), 0, 0.35, 0));               // desk
+ctl.add(box(1.6, 0.06, 1.0, metal(0x6a7aa6), -0.4, 0.73, 0.1));          // laptop base
+const lid = box(1.6, 1.0, 0.05, metal(0x6a7aa6), -0.4, 1.24, -0.38);
+lid.rotation.x = -0.18;
+ctl.add(lid);
+const lidScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.85), new THREE.MeshBasicMaterial({ color: 0x0d1a2e }));
+lidScreen.position.set(-0.4, 1.24, -0.35);
+lidScreen.rotation.x = -0.18;
+ctl.add(lidScreen);
+const ctlLab = label([{ text: "Ansible controller", bold: true }, { text: "flavioimbertdomingos.atalla", color: "#8b95ad", size: 28 }], 0.9);
+ctlLab.position.set(-0.2, 2.25, 0.4);
+ctl.add(ctlLab);
+scene.add(ctl);
+const ctlPort = new THREE.Vector3(0, 1.3, 6.3);
+const KEY_HOME = [0, 1, 2, 3].map((k) => new THREE.Vector3(1.05 + (k % 2) * 0.34, 0.88 + Math.floor(k / 2) * 0.34, 6.65));
+const keyMats = [], keys = KEY_HOME.map((p) => {
+  const m = new THREE.MeshStandardMaterial({ color: C.key, emissive: C.key, emissiveIntensity: 0.35, metalness: 0.3, roughness: 0.35 });
+  keyMats.push(m);
+  const k = box(0.26, 0.26, 0.26, m);
+  k.position.copy(p);
+  scene.add(k);
+  return k;
+});
+
+// ----------------------------------------------------------------- packets
+const packetGeo = new THREE.SphereGeometry(0.14, 16, 12);
+const pool = [];
+let used = 0;
+function packet(color, pos, scale = 1) {
+  let p = pool[used];
+  if (!p) { p = new THREE.Mesh(packetGeo, glow(color)); scene.add(p); pool.push(p); }
+  p.visible = true;
+  p.material.emissive.setHex(color);
+  p.position.copy(pos);
+  p.scale.setScalar(scale);
+  used++;
+}
+const tmp = new THREE.Vector3();
+function arc(a, b, s, lift = 2.2) {
+  const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+  mid.y += lift;
+  const u = 1 - s;
+  return tmp.set(
+    u * u * a.x + 2 * u * s * mid.x + s * s * b.x,
+    u * u * a.y + 2 * u * s * mid.y + s * s * b.y,
+    u * u * a.z + 2 * u * s * mid.z + s * s * b.z);
+}
+const frac = (x) => x - Math.floor(x);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+
+// ----------------------------------------------------------------- state at time t
+function phaseAt(t) { let p = 0; PHASES.forEach((ph, i) => { if (t >= ph.t) p = i; }); return p; }
+
+function unitState(i, t) {
+  const wrong = i === 2 && t >= 6 && t < 11;
+  const promoted = t >= PROMOTE_AT[i];
+  const pending = t >= 12.5 + i * 0.5 && !promoted;
+  return { wrong, promoted, pending };
+}
+
+function renderAt(t) {
+  t = ((t % T) + T) % T;
+  used = 0;
+  const ph = phaseAt(t);
+
+  // camera: a slow, gentle sweep so the GIF loops cleanly
+  if (CAPTURE || autoCam) {
+    // the GIF keeps a fixed camera: a moving camera changes every pixel of every frame and
+    // makes the file several times larger. The page sweeps gently.
+    const a = CAPTURE ? 0.06 : 0.16 * Math.sin((t / T) * Math.PI * 2);
+    camera.position.set(Math.sin(a) * 18, 8.6 + (CAPTURE ? 0 : 0.4 * Math.cos((t / T) * Math.PI * 2)), 3.2 + Math.cos(a) * 15.5);
+    camera.lookAt(target);
+  }
+
+  // HSMs
+  const units = [];
+  hsms.forEach((h, i) => {
+    const s = unitState(i, t);
+    const col = s.wrong ? C.bad : s.promoted ? C.neu : C.ok;
+    const blink = s.wrong ? 0.6 + 0.4 * Math.sin(t * 12) : 1;
+    h.ledMat.emissive.setHex(col); h.ledMat.emissiveIntensity = blink;
+    h.dots.forEach((d, k) => {
+      const on = frac(t * 2.3 + k * 0.37 + i * 0.21) < 0.55;
+      d.material.emissive.setHex(col); d.material.emissiveIntensity = on ? 1 : 0.15;
+    });
+    // pending MFK halo: grows in when loaded, shrinks into the unit at 9F
+    const grow = ease((t - (12.5 + i * 0.5)) / 0.6);
+    const sink = ease((t - PROMOTE_AT[i]) / 0.6);
+    const hs = s.pending || (t >= PROMOTE_AT[i] && sink < 1) ? grow * (1 - sink) : 0;
+    h.halo.visible = hs > 0.01;
+    h.halo.scale.setScalar(Math.max(hs, 0.01));
+    h.halo.position.y = 2.05 - sink * 1.2;
+    h.halo.rotation.z = t * 0.8;
+    // verification pulse after 9F
+    const pt = t - PROMOTE_AT[i] - 0.5;
+    h.pulse.visible = pt > 0 && pt < 1.4;
+    h.pulse.scale.setScalar(1 + pt * 1.6);
+    h.pulse.material.opacity = 1 - pt / 1.4;
+    const mfk = s.wrong ? WRONG : s.promoted ? NEW : OLD;
+    h.lab.set([{ text: NAMES[i], bold: true, border: hex(col) },
+      { text: "MFK " + mfk + (s.pending ? "   pending " + NEW : ""), color: hex(col), size: s.pending ? 28 : 34 }]);
+    units.push({ color: hex(col), mfk, pmfk: s.pending ? NEW : "" });
+  });
+
+  // probe transactions: auth host -> each HSM and back
+  hsms.forEach((h, i) => {
+    const s = unitState(i, t);
+    for (let k = 0; k < 2; k++) {
+      const q = frac(t * 0.42 + k * 0.5 + i * 0.17);
+      if (s.wrong) {           // rejected: goes out green, comes back red halfway
+        const out = q < 0.5;
+        packet(out ? C.ok : C.bad, arc(authPort, h.port, out ? q * 2 : 1 - (q - 0.5) * 2, 1.6));
+      } else {
+        packet(s.promoted ? C.neu : C.ok, arc(authPort, h.port, q < 0.5 ? q * 2 : 2 - q * 2, 1.6), 0.95);
+      }
+    }
+  });
+  authLed.material.emissive.setHex(units[2].mfk === WRONG ? C.bad : C.ok);
+
+  // exporter scrapes: each HSM -> monitoring
+  hsms.forEach((h, i) => {
+    const q = frac(t * 0.55 + i * 0.33);
+    packet(C.scrape, arc(h.port, monPort, q, 2.6), 0.8);
+  });
+
+  // Ansible: preflight pings, 9E key flights, 9F commands
+  hsms.forEach((h, i) => {
+    if (t > 13.0 && t < 15.3) packet(C.pend, arc(ctlPort, h.port, frac((t - 13) * 0.9 + i * 0.3), 1.8), 0.85);
+    const f = t - (PROMOTE_AT[i] - 0.6);
+    if (f > 0 && f < 0.6) packet(C.pend, arc(ctlPort, h.port, f / 0.6, 1.8), 1.3);
+  });
+  keys.forEach((k, j) => {
+    const d = t - (15.8 + j * 0.85);
+    const goTo = hsms[0].port.clone().add(new THREE.Vector3(0, 0.4, 0));
+    if (d > 0 && d < 1.9) {
+      const there = d < 0.8 ? ease(d / 0.8) : d < 1.1 ? 1 : 1 - ease((d - 1.1) / 0.8);
+      k.position.copy(arc(KEY_HOME[j], goTo, there, 2.4));
+      k.rotation.set(d * 3, d * 4, 0);
+    } else {
+      k.position.copy(KEY_HOME[j]);
+      k.rotation.set(0, t * 0.6 + j, 0);
+    }
+    const translated = t >= 15.8 + j * 0.85 + 1.0 && t < T;
+    const c = translated ? C.neu : C.key;
+    keyMats[j].color.setHex(c); keyMats[j].emissive.setHex(c);
+    keyMats[j].emissiveIntensity = translated ? 0.9 : 0.35;
+  });
+  lidScreen.material.color.setHex(t > 12.5 && t < 25 ? 0x1d2a14 : 0x0d1a2e);
+
+  // monitoring screen
+  const alert = t >= 6.5 && t < 11 ? "FIRING  AtallaFleetMfkDiverged" :
+                t >= 12.8 && t < 25 ? "change window: pending MFK loaded" : "";
+  drawScreen({ units, alert });
+
+  for (let k = used; k < pool.length; k++) pool[k].visible = false;
+
+  // caption and progress
+  const P = PHASES[ph];
+  if (cStep.textContent !== P.step) {
+    cStep.textContent = P.step; cHead.textContent = P.head; cBody.textContent = P.body; cCmd.textContent = P.cmd;
+  }
+  fill.style.width = (100 * t / T) + "%";
+  renderer.render(scene, camera);
+}
+
+// ----------------------------------------------------------------- UI and loop
+const cStep = document.getElementById("cStep"), cHead = document.getElementById("cHead");
+const cBody = document.getElementById("cBody"), cCmd = document.getElementById("cCmd"), fill = document.getElementById("fill");
+const bar = document.getElementById("bar");
+PHASES.forEach((p) => { const d = document.createElement("div"); d.className = "tick"; d.style.left = (100 * p.t / T) + "%"; bar.appendChild(d); });
+
+let autoCam = true, playing = true, clock = 0, last = performance.now();
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(target);
+controls.enableDamping = true;
+controls.minDistance = 8; controls.maxDistance = 34;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.addEventListener("start", () => { autoCam = false; camBtn.classList.remove("on"); });
+
+const ctlBox = document.getElementById("controls");
+const btn = (text, fn) => { const b = document.createElement("button"); b.textContent = text; b.onclick = fn; ctlBox.appendChild(b); return b; };
+const playBtn = btn("Pause", () => { playing = !playing; playBtn.textContent = playing ? "Pause" : "Play"; });
+const camBtn = btn("Auto camera", () => { autoCam = !autoCam; camBtn.classList.toggle("on", autoCam); });
+camBtn.classList.add("on");
+PHASES.forEach((p, i) => btn(String(i + 1), () => { clock = p.t + 0.01; }));
+addEventListener("keydown", (e) => { if (e.code === "Space") { e.preventDefault(); playBtn.click(); } });
+bar.style.pointerEvents = "auto";
+bar.onclick = (e) => { const r = bar.getBoundingClientRect(); clock = T * (e.clientX - r.left) / r.width; };
+
+function frame() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.13, innerWidth, innerHeight);
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+frame();
+addEventListener("resize", frame);
+
+window.renderAt = renderAt;          // used by scripts/render_animation.py
+window.ANIMATION_SECONDS = T;
+if (!CAPTURE) {
+  const loop = (now) => {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (playing) clock = (clock + dt) % T;
+    if (!autoCam) controls.update();
+    renderAt(clock);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+} else {
+  renderAt(0);
+  window.READY = true;
+}
+</script>
+</body>
+</html>

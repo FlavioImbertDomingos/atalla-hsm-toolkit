@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Interactive 3D page (`docs/3d/index.html`, three.js) showing the toolkit in seven scenes, the GIF and still
+  rendered from it for the README, `scripts/render_animation.py` to regenerate them, and `docs/ANIMATION.md`.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

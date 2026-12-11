@@ -11,3 +11,4 @@ probe-state*.json
 keys*.yml
 !demo/*.yml
 .env
+.DS_Store
