@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.tar.gz
+*.prom
+tests/output/
+ansible_collections/flavioimbertdomingos/atalla/tests/output/
+config/atalla-exporter.yml
+probe-state*.json
+keys*.yml
+!demo/*.yml
+.env

@@ -1,0 +1,29 @@
+namespace: flavioimbertdomingos
+name: atalla
+version: 0.1.0
+readme: README.md
+authors:
+  - Flavio Domingos
+description: >-
+  Ansible for Utimaco Atalla payment HSMs over the host-command port: facts, fleet MFK consistency, key inventory
+  reconciliation, an MFK change run as code (9E translate, 9F promote with interlocks), plus roles that deploy
+  the synthetic transaction probe and the Prometheus exporter. Ships with a mock HSM so everything runs without
+  hardware.
+license:
+  - GPL-3.0-or-later
+tags:
+  - security
+  - hsm
+  - atalla
+  - utimaco
+  - payments
+  - pci
+  - monitoring
+repository: https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit
+documentation: https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit
+homepage: https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit
+issues: https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/issues
+build_ignore:
+  - tests/output
+  - "*.tar.gz"
+requires_ansible: ">=2.15.0"

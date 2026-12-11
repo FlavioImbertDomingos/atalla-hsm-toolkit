@@ -1,0 +1,10 @@
+---
+# Deploy the synthetic transaction probe to the hosts that call the HSMs (authorization hosts,
+# switches), provision its test keys once, run it, and install a systemd timer per HSM.
+#
+#   ansible-playbook flavioimbertdomingos.atalla.probes -i inventory.yml
+- name: Atalla synthetic transaction probes
+  hosts: "{{ atalla_probe_hosts | default('atalla_probe_hosts') }}"
+  become: "{{ atalla_probe_become | default(true) }}"
+  roles:
+    - flavioimbertdomingos.atalla.atalla_probe

@@ -1,0 +1,155 @@
+# Alert rules for Utimaco Atalla payment HSMs, fed by atalla-exporter and the synthetic probe
+# (probe_atalla.py writes hsm_probe_* through node_exporter's textfile collector).
+#
+# Severity guide:
+#   critical  payments are failing now, or keys are on the wrong MFK (page)
+#   warning   fix this week: certificate expiring, MFK change left half done, slow host port
+#
+# Check with:  promtool check rules atalla.rules.yml && promtool test rules atalla.rules.test.yml
+
+groups:
+  - name: atalla-recording
+    interval: 30s
+    rules:
+      - record: atalla:tls_certificate_days_until_expiry
+        expr: (atalla_tls_certificate_expiry_timestamp_seconds - time()) / 86400
+
+      # How many different MFKs each fleet holds right now. Should always be 1.
+      - record: atalla:fleet_distinct_mfk
+        expr: count by (fleet) (count by (fleet, check_digits) (atalla_mfk_info{fleet!=""}))
+
+      # How many different pending MFKs each fleet holds. 0 or 1; 2+ during a change is a problem.
+      - record: atalla:fleet_distinct_pmfk
+        expr: count by (fleet) (count by (fleet, check_digits) (atalla_pmfk_info{fleet!=""}))
+
+      - record: atalla:fleet_distinct_software
+        expr: count by (fleet) (count by (fleet, software) (atalla_info{fleet!=""}))
+
+  - name: atalla-availability
+    rules:
+      - alert: AtallaExporterTargetDown
+        expr: up{job="atalla-exporter"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "atalla-exporter is not being scraped"
+          description: "Prometheus cannot reach atalla-exporter at {{ $labels.instance }}. No Atalla metrics are being collected."
+
+      - alert: AtallaHostPortDown
+        expr: atalla_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} does not answer on the host port"
+          description: "The 00 echo command to {{ $labels.hsm }} has failed for 2 minutes. Authorization hosts using this HSM are failing over or declining. Check the network path, the TLS settings on the SCA, and the HSM front panel."
+
+      - alert: AtallaStatusPortDown
+        expr: atalla_status_port_up == 0 and on (hsm) atalla_up == 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} status port {{ $labels.port }} is closed"
+          description: "The host port answers but the status port does not accept connections. Monitoring that uses it is blind; check config.prm and the firewall."
+
+      - alert: AtallaHostPortSlow
+        expr: atalla_command_latency_seconds{command="00"} > 0.5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} echo takes {{ $value | humanizeDuration }}"
+          description: "An echo should take a few milliseconds. Sustained latency means the HSM is saturated (AT1000 is rated at 10,000 TPS), a connection limit is reached, or the network path is degraded."
+
+  - name: atalla-keys
+    rules:
+      - alert: AtallaMfkMismatch
+        expr: atalla_mfk_check_match == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} MFK check digits do not match the ceremony record"
+          description: "{{ $labels.hsm }} reports MFK check digits that differ from {{ $labels.expected }}. Every AKB in the key database will fail on this unit. Take it out of the load balancer pool and compare against the ceremony record before anything else."
+
+      - alert: AtallaFleetMfkDiverged
+        expr: atalla:fleet_distinct_mfk > 1
+        labels: {severity: critical}
+        annotations:
+          summary: "Fleet {{ $labels.fleet }} holds {{ $value }} different MFKs"
+          description: "HSMs that serve the same applications must hold the same MFK. Look at atalla_mfk_info{fleet=\"{{ $labels.fleet }}\"} to find the odd one out. Common causes: a 9F promote that ran on some units only, or a unit restored from the wrong Backup Operator cards."
+
+      - alert: AtallaFleetPendingMfkDiverged
+        expr: atalla:fleet_distinct_pmfk > 1
+        labels: {severity: warning}
+        annotations:
+          summary: "Fleet {{ $labels.fleet }} has {{ $value }} different pending MFKs"
+          description: "An MFK change is under way but the pending MFK differs between units. Keys translated with 9E on one unit will not open on the others after 9F. Stop the change and reload the pending MFK."
+
+      - alert: AtallaPendingMfkLingering
+        expr: atalla_pmfk_loaded == 1
+        for: 24h
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} has had a pending MFK loaded for over a day"
+          description: "A pending MFK is normal during a change window. After a day it usually means a change was started and not finished (9E done, 9F not run). Check the change ticket."
+
+      - alert: AtallaStoredKeyCheckFailed
+        expr: atalla_key_check_ok == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Test AKB no longer opens on Atalla {{ $labels.hsm }}"
+          description: "The test key from the key database gives wrong check digits or a MAC error under the current MFK. Production AKBs will fail the same way."
+
+      - alert: AtallaSelfTestFailed
+        expr: atalla_selftest_ok == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} crypto self test failed"
+          description: "9A CRYPTO did not report PASS. Remove the unit from service and open a case with Utimaco support."
+
+      - alert: AtallaCommandErrors
+        expr: increase(atalla_command_errors_total[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} returned error {{ $labels.code }} to command {{ $labels.command }}"
+          description: "The exporter got an error reply. On a monitoring command this usually means the security policy disabled it (ask the security administrators) or the key it uses is not valid under this MFK."
+
+      - alert: AtallaSoftwareVersionDrift
+        expr: atalla:fleet_distinct_software > 1
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Fleet {{ $labels.fleet }} runs {{ $value }} different software versions"
+          description: "Units in one fleet should run the same version. Expected during a rolling upgrade, not after it."
+
+  - name: atalla-tls
+    rules:
+      - alert: AtallaTlsCertificateExpiringSoon
+        expr: atalla:tls_certificate_days_until_expiry < 30 and atalla:tls_certificate_days_until_expiry >= 7
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} TLS certificate expires in {{ $value | printf \"%.0f\" }} days"
+          description: "The host port server certificate ({{ $labels.subject }}) expires soon. Renew it from the SCA before clients start rejecting the handshake."
+
+      - alert: AtallaTlsCertificateExpiringCritical
+        expr: atalla:tls_certificate_days_until_expiry < 7
+        labels: {severity: critical}
+        annotations:
+          summary: "Atalla {{ $labels.hsm }} TLS certificate expires in {{ $value | printf \"%.0f\" }} days"
+          description: "The host port server certificate ({{ $labels.subject }}) expires within a week, or has expired. Applications will lose the HSM when it does."
+
+  - name: atalla-synthetic
+    rules:
+      - alert: AtallaSyntheticTransactionFailing
+        expr: hsm_probe_up{probe="atalla"} == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Synthetic transaction to Atalla {{ $labels.hsm }} fails from {{ $labels.instance }}"
+          description: "probe_atalla.py on {{ $labels.instance }} has failed for 10 minutes. Look at hsm_probe_step_ok to see which step (echo, mfk, key_check, generate, pin) and at the journal: journalctl -t atalla-probe."
+
+      - alert: AtallaSyntheticProbeStale
+        expr: time() - hsm_probe_last_run_timestamp_seconds{probe="atalla"} > 900
+        labels: {severity: warning}
+        annotations:
+          summary: "Atalla probe for {{ $labels.hsm }} has not run for 15 minutes"
+          description: "The systemd timer on {{ $labels.instance }} stopped. systemctl list-timers 'atalla-probe@*'."

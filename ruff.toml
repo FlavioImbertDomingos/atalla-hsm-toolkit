@@ -1,0 +1,11 @@
+line-length = 120
+target-version = "py311"
+# the collection is checked by ansible-test sanity (its own pep8 profile), not ruff
+exclude = ["ansible_collections"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501", "SIM108", "B904", "SIM105"]
+
+[format]
+exclude = ["grafana/build_dashboard.py"]

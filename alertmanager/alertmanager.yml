@@ -1,0 +1,44 @@
+# Who hears about an Atalla alert, and how. The demo only shows alerts in the UI
+# (http://localhost:9093). Uncomment a receiver to notify people.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: ["alertname", "fleet", "hsm"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Key problems go to the key custodians as well as on-call: they hold the ceremony records.
+    - matchers: ['alertname =~ "AtallaMfkMismatch|AtallaFleetMfkDiverged|AtallaFleetPendingMfkDiverged|AtallaStoredKeyCheckFailed"']
+      receiver: key-custodians
+      group_wait: 0s
+      repeat_interval: 30m
+    - matchers: ['severity = "critical"']
+      receiver: critical
+
+receivers:
+  - name: default
+  - name: critical
+    # pagerduty_configs:
+    #   - routing_key: <integration key>
+  - name: key-custodians
+    # email_configs:
+    #   - to: hsm-custodians@example.com
+    #     from: alertmanager@example.com
+    #     smarthost: smtp.example.com:587
+
+inhibit_rules:
+  # A dead host port explains every other symptom on that HSM.
+  - source_matchers: ['alertname = "AtallaHostPortDown"']
+    target_matchers: ['alertname =~ "AtallaHostPortSlow|AtallaCommandErrors|AtallaSyntheticTransactionFailing|AtallaStatusPortDown"']
+    equal: ["hsm"]
+  # A wrong MFK explains a failing stored-key check and a failing probe.
+  - source_matchers: ['alertname = "AtallaMfkMismatch"']
+    target_matchers: ['alertname =~ "AtallaStoredKeyCheckFailed|AtallaSyntheticTransactionFailing|AtallaCommandErrors"']
+    equal: ["hsm"]
+  - source_matchers: ['alertname = "AtallaTlsCertificateExpiringCritical"']
+    target_matchers: ['alertname = "AtallaTlsCertificateExpiringSoon"']
+    equal: ["hsm", "subject"]

@@ -1,0 +1,40 @@
+---
+# Demo only: generate a small key inventory on the first HSM, the way a key database would hold
+# it after a key ceremony or partner key exchange (name, AKB, check digits, metadata).
+- name: Build a demo key inventory
+  hosts: "{{ atalla_fleet }}[0]"
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    demo_keys:
+      - {name: zpk-visa-in, header: 1PUNE000, owner: issuing, partner: Visa}
+      - {name: zpk-mc-out, header: 1PUNE000, owner: acquiring, partner: Mastercard}
+      - {name: cvk-amex-csc, header: 1CUNE000, owner: issuing, partner: internal}
+      - {name: mak-switch, header: 1MUNE000, owner: switching, partner: internal}
+  tasks:
+    - name: Generate each key under the MFK (command 10)
+      flavioimbertdomingos.atalla.atalla_command:
+        host: "{{ atalla_host }}"
+        port: "{{ atalla_port }}"
+        command: "10"
+        fields: ["{{ item.header }}"]
+        changed: true
+      loop: "{{ demo_keys }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: _gen
+
+    - name: Write the inventory
+      ansible.builtin.copy:
+        dest: "{{ inventory_out }}"
+        mode: "0600"
+        content: |
+          # demo key inventory: name, AKB (encrypted under the MFK), check digits, metadata
+          {% for r in _gen.results %}
+          - name: {{ r.item.name }}
+            akb: "{{ r.response[0] }}"
+            check_digits: "{{ r.response[1] }}"
+            owner: {{ r.item.owner }}
+            partner: {{ r.item.partner }}
+          {% endfor %}

@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Prometheus exporter for Atalla payment HSMs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ atalla_exporter_user }}
+Environment=ATALLA_EXPORTER_CONFIG={{ atalla_exporter_config_dir }}/atalla-exporter.yml
+ExecStart={{ atalla_exporter_venv }}/bin/atalla-exporter
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

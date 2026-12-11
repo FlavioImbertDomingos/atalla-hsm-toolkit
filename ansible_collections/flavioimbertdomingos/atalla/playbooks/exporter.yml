@@ -1,0 +1,9 @@
+---
+# Install atalla-exporter as a systemd service on a monitoring host.
+#
+#   ansible-playbook flavioimbertdomingos.atalla.exporter -i inventory.yml
+- name: atalla-exporter
+  hosts: "{{ atalla_exporter_hosts | default('atalla_exporter_hosts') }}"
+  become: true
+  roles:
+    - flavioimbertdomingos.atalla.atalla_exporter

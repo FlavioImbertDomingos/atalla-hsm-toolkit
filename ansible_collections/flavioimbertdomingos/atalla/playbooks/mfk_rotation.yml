@@ -1,0 +1,199 @@
+---
+# An Atalla MFK change as code. The human parts stay human: the security administrators generate
+# the new MFK under dual control and load it as the pending MFK on every unit from the SCA, and
+# record its check digits. This playbook does the rest and stops at every point where a wrong
+# value would cost keys.
+#
+#   1 preflight  every unit holds the current MFK and the same pending MFK, both matching the
+#                ceremony records; every key in the inventory opens on every unit
+#   2 translate  9E on one unit: the inventory re-encrypted under the pending MFK, each key's
+#                check digits verified, written to atalla_key_inventory_out (0600)
+#   3 promote    9F one unit at a time (serial: 1), only with -e atalla_confirm_promote=YES,
+#                then the new inventory is reconciled on that unit before the next one starts
+#   4 verify     every unit on the new MFK, no pending MFK left, evidence report written
+#
+#   ansible-playbook flavioimbertdomingos.atalla.mfk_rotation -i inventory.yml -e @mfk-change.yml --check
+#   ansible-playbook flavioimbertdomingos.atalla.mfk_rotation -i inventory.yml -e @mfk-change.yml -t preflight,translate
+#   ansible-playbook flavioimbertdomingos.atalla.mfk_rotation -i inventory.yml -e @mfk-change.yml -e atalla_confirm_promote=YES
+#
+# mfk-change.yml:
+#   atalla_fleet: auth_prod
+#   atalla_current_mfk_check: 08D7B4          # ceremony record of the MFK in service
+#   atalla_new_mfk_check: 422A26              # ceremony record of the new MFK
+#   atalla_key_inventory: /secure/keys.yml
+#   atalla_key_inventory_out: /secure/keys-422A26.yml
+#   atalla_pre_promote_tasks: drain.yml       # optional: take the unit out of the pool
+#   atalla_post_promote_tasks: undrain.yml    # optional: put it back
+#
+# Every play uses any_errors_fatal: one unit failing a check stops the change everywhere.
+#
+# After 9F a unit only opens AKBs under the new MFK. Load the translated inventory into the key
+# database (or point the applications at it) before or as each unit is put back in service.
+
+- name: 1 preflight - MFK, pending MFK and keys are what the ceremony records say
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  any_errors_fatal: true   # one unit out of line stops the change for every unit
+  tags: [preflight, always]
+  vars: &conn_vars
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  module_defaults: &conn_defaults
+    group/flavioimbertdomingos.atalla.atalla:
+      host: "{{ atalla_host | default(inventory_hostname) }}"
+      port: "{{ atalla_port | default(7000) }}"
+      tls: "{{ atalla_tls | default(false) }}"
+      validate_certs: "{{ atalla_validate_certs | default(true) }}"
+      ca_path: "{{ atalla_ca_path | default(omit) }}"
+      client_cert: "{{ atalla_client_cert | default(omit) }}"
+      client_key: "{{ atalla_client_key | default(omit) }}"
+  tasks:
+    - name: Required variables are set
+      ansible.builtin.assert:
+        that:
+          - atalla_current_mfk_check | default('') | length >= 4
+          - atalla_new_mfk_check | default('') | length >= 4
+          - atalla_key_inventory is defined
+          - atalla_key_inventory_out is defined
+        fail_msg: "Set atalla_current_mfk_check, atalla_new_mfk_check, atalla_key_inventory and atalla_key_inventory_out"
+      run_once: true
+
+    - name: Read MFK state
+      flavioimbertdomingos.atalla.atalla_facts:
+        gather: [identity, keys]
+
+    - name: Unit is either still on the current MFK with the new one pending, or already promoted
+      ansible.builtin.assert:
+        that: >-
+          (ansible_facts.atalla.mfk_check_digits.startswith(atalla_current_mfk_check[:6] | upper)
+           and ansible_facts.atalla.pmfk_check_digits.startswith(atalla_new_mfk_check[:6] | upper))
+          or (ansible_facts.atalla.mfk_check_digits.startswith(atalla_new_mfk_check[:6] | upper)
+              and not ansible_facts.atalla.pmfk_loaded)
+        fail_msg: >-
+          {{ inventory_hostname }} has MFK {{ ansible_facts.atalla.mfk_check_digits }} and pending MFK
+          {{ ansible_facts.atalla.pmfk_check_digits or 'none' }}; expected MFK {{ atalla_current_mfk_check }} with
+          pending {{ atalla_new_mfk_check }}. Do not continue: check the ceremony records and the SCA.
+
+    - name: Record which units still need 9F
+      ansible.builtin.set_fact:
+        _atalla_needs_promote: "{{ ansible_facts.atalla.pmfk_loaded }}"
+
+    - name: Every key in the inventory opens on this unit (units already promoted are checked in step 3)
+      flavioimbertdomingos.atalla.atalla_key_check:
+        keys: "{{ lookup('ansible.builtin.file', atalla_key_inventory) | from_yaml }}"
+      when: _atalla_needs_promote | bool
+
+- name: 2 translate - re-encrypt the inventory under the pending MFK (9E)
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  any_errors_fatal: true   # one unit out of line stops the change for every unit
+  tags: [translate]
+  vars: *conn_vars
+  module_defaults: *conn_defaults
+  tasks:
+    - name: Pick the first unit that still holds the pending MFK
+      ansible.builtin.set_fact:
+        _atalla_tx_host: >-
+          {{ ansible_play_hosts | select('in', ansible_play_hosts | map('extract', hostvars) | selectattr('_atalla_needs_promote')
+             | map(attribute='inventory_hostname') | list) | first | default('') }}
+      run_once: true
+
+    - name: Translate the inventory (9E), verify each key's check digits, write it 0600
+      flavioimbertdomingos.atalla.atalla_mfk_translate:
+        keys: "{{ lookup('ansible.builtin.file', atalla_key_inventory) | from_yaml }}"
+        expected_pmfk_check: "{{ atalla_new_mfk_check }}"
+        dest: "{{ atalla_key_inventory_out }}"
+      when: inventory_hostname == _atalla_tx_host
+      register: _atalla_translated
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Every unit is already on the new MFK; nothing to translate.' if not _atalla_tx_host else
+             (hostvars[_atalla_tx_host]._atalla_translated.translated | default(0) | string) ~ ' keys translated on '
+             ~ _atalla_tx_host ~ ' to MFK ' ~ atalla_new_mfk_check ~ ', written to ' ~ atalla_key_inventory_out }}
+      run_once: true
+
+- name: 3 promote - 9F one unit at a time, then prove the new keys open there
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  any_errors_fatal: true   # one unit out of line stops the change for every unit
+  serial: 1
+  tags: [promote]
+  vars: *conn_vars
+  module_defaults: *conn_defaults
+  tasks:
+    - name: Promotion needs an explicit YES
+      ansible.builtin.assert:
+        that: atalla_confirm_promote | default('') == 'YES' or ansible_check_mode
+        fail_msg: "9F cannot be undone from Ansible. Re-run with -e atalla_confirm_promote=YES once the translated inventory is safe."
+
+    - name: Translated inventory exists
+      ansible.builtin.stat:
+        path: "{{ atalla_key_inventory_out }}"
+      register: _out
+      delegate_to: localhost
+      failed_when: not _out.stat.exists and not ansible_check_mode
+
+    - name: Drain the unit (optional hook)
+      ansible.builtin.include_tasks: "{{ atalla_pre_promote_tasks }}"
+      when: atalla_pre_promote_tasks is defined and _atalla_needs_promote | bool
+
+    - name: Promote the pending MFK
+      flavioimbertdomingos.atalla.atalla_mfk_promote:
+        expected_pmfk_check: "{{ atalla_new_mfk_check }}"
+        confirm: true
+
+    - name: The translated inventory opens on this unit
+      flavioimbertdomingos.atalla.atalla_key_check:
+        keys: "{{ lookup('ansible.builtin.file', atalla_key_inventory_out) | from_yaml }}"
+      when: not ansible_check_mode
+
+    - name: Put the unit back (optional hook)
+      ansible.builtin.include_tasks: "{{ atalla_post_promote_tasks }}"
+      when: atalla_post_promote_tasks is defined and _atalla_needs_promote | bool
+
+- name: 4 verify - the whole fleet is on the new MFK
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  any_errors_fatal: true   # one unit out of line stops the change for every unit
+  tags: [verify]
+  vars: *conn_vars
+  module_defaults: *conn_defaults
+  tasks:
+    - name: Read MFK state
+      flavioimbertdomingos.atalla.atalla_facts:
+        gather: [identity, keys]
+
+    - name: On the new MFK, nothing pending
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.atalla.mfk_check_digits.startswith(atalla_new_mfk_check[:6] | upper)
+          - not ansible_facts.atalla.pmfk_loaded
+        fail_msg: "{{ inventory_hostname }}: MFK {{ ansible_facts.atalla.mfk_check_digits }}, pending {{ ansible_facts.atalla.pmfk_check_digits or 'none' }}"
+      when: not ansible_check_mode
+
+    - name: Write the change record
+      ansible.builtin.copy:
+        dest: "{{ atalla_rotation_report_path | default('/tmp/atalla-mfk-change-report.md') }}"
+        mode: "0644"
+        content: |
+          # Atalla MFK change record
+
+          - Completed: {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
+          - Fleet: {{ atalla_fleet | default('atalla') }}
+          - Previous MFK check digits: {{ atalla_current_mfk_check }}
+          - New MFK check digits: {{ atalla_new_mfk_check }}
+          - Translated inventory: {{ atalla_key_inventory_out }}
+          - Run by: {{ lookup('env', 'USER') | default('unknown', true) }}
+
+          | HSM | Serial | MFK now | Pending MFK |
+          | --- | --- | --- | --- |
+          {% for h in ansible_play_hosts_all %}
+          | {{ h }} | {{ hostvars[h].ansible_facts.atalla.identity.serial | default('') }} | {{ hostvars[h].ansible_facts.atalla.mfk_check_digits }} | {{ hostvars[h].ansible_facts.atalla.pmfk_check_digits or '-' }} |
+          {% endfor %}
+      run_once: true
+      when: not ansible_check_mode

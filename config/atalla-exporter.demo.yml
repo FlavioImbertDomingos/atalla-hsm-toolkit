@@ -1,0 +1,7 @@
+# The compose demo: three mock HSMs in one fleet.
+exporter:
+  port: 9742
+hsms:
+  - {name: phx-hsm-01, host: mock-hsm-1, fleet: auth-prod, expect_mfk_check: 08D7B4, collect_selftest: true, labels: {site: phx}}
+  - {name: phx-hsm-02, host: mock-hsm-2, fleet: auth-prod, expect_mfk_check: 08D7B4, collect_selftest: true, labels: {site: phx}}
+  - {name: dal-hsm-01, host: mock-hsm-3, fleet: auth-prod, expect_mfk_check: 08D7B4, collect_selftest: true, labels: {site: dal}}

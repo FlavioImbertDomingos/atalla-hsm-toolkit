@@ -1,0 +1,25 @@
+---
+# Where the probe lives and where node_exporter's textfile collector reads from.
+atalla_probe_dir: /opt/atalla-probe
+atalla_probe_textfile_dir: /var/lib/node_exporter/textfile
+atalla_probe_python: /usr/bin/python3
+atalla_probe_interval: 2min          # systemd OnUnitActiveSec
+atalla_probe_install_timers: true    # false on hosts without systemd (containers, CI)
+atalla_probe_fail_play: true         # fail the play when any probe fails its first run
+
+# One entry per HSM this host talks to. The probe must run where the application runs,
+# or it is not testing the application's network path and TLS identity.
+atalla_probe_targets: []
+#  - name: phx-hsm-01               # metric label and systemd instance name
+#    host: 10.30.40.11
+#    port: 7000
+#    tls: true
+#    cafile: /etc/pki/hsm-ca.pem
+#    cert: /etc/pki/auth-host.pem    # client certificate, if the HSM requires mutual TLS
+#    key: /etc/pki/auth-host-key.pem
+#    expect_mfk_check: 08D7B4        # MFK ceremony record
+#    generate: true                  # 10: generate a working key each run
+#    pin: true                       # 31: translate the test PIN block each run
+#    selftest: false                 # 9A CRYPTO
+#    state_file: /opt/atalla-probe/auth-prod.json   # share one across a fleet (same MFK, same keys)
+#    provision: true                 # create the test keys if state_file does not exist

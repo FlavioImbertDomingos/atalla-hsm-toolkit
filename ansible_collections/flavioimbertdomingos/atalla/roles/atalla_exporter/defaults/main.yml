@@ -1,0 +1,21 @@
+---
+atalla_exporter_venv: /opt/atalla-exporter
+atalla_exporter_user: atalla-exporter
+atalla_exporter_config_dir: /etc/atalla-exporter
+atalla_exporter_port: 9742
+atalla_exporter_listen_address: 0.0.0.0
+atalla_exporter_log_level: INFO
+atalla_exporter_python: /usr/bin/python3
+
+# Where pip installs the exporter from. A local checkout on the controller wins when set.
+atalla_exporter_pip_spec: "git+https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit.git#subdirectory=exporter"
+atalla_exporter_src: ""             # e.g. "{{ playbook_dir }}/../../exporter"
+
+# Same fields as config/atalla-exporter.example.yml in the repository.
+atalla_exporter_hsms: []
+#  - name: phx-hsm-01
+#    host: 10.30.40.11
+#    fleet: auth-prod
+#    expect_mfk_check: 08D7B4
+#    tls: true
+#    ca_cert: /etc/atalla-exporter/ca.pem

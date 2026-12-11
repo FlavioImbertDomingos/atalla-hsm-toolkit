@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Atalla synthetic transaction probe for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile={{ atalla_probe_dir }}/%i.env
+ExecStart=/bin/sh -c 'exec {{ atalla_probe_python }} {{ atalla_probe_dir }}/probe_atalla.py $ATALLA_PROBE_ARGS --prom-textfile {{ atalla_probe_textfile_dir }}/atalla_probe_%i.prom'
+# exit 1/2 is a finding, reported through the textfile and the journal, not a unit failure to restart
+SuccessExitStatus=1 2
+StandardOutput=journal
+SyslogIdentifier=atalla-probe
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths={{ atalla_probe_textfile_dir }}
+PrivateTmp=true

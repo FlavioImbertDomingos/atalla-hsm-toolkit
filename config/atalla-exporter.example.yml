@@ -1,0 +1,43 @@
+# atalla-exporter configuration: copy to config/atalla-exporter.yml and edit.
+#
+# One entry per HSM. The Atalla host port has no login, so there is nothing secret in here:
+# MFK check digits are written on ceremony forms on purpose, and a test AKB is encrypted
+# under the MFK like every key in the key database.
+
+exporter:
+  port: 9742
+  listen_address: 0.0.0.0
+  log_level: INFO
+  max_workers: 8              # HSMs scraped in parallel
+
+hsms:
+  - name: phx-hsm-01          # the `hsm` label
+    host: 10.30.40.11
+    port: 7000                # host port (config.prm)
+    status_port: 7001         # 0 to skip the status port check
+    fleet: auth-prod          # HSMs in one fleet must hold the same MFK
+    expect_mfk_check: 08D7B4  # MFK check digits from the ceremony record
+    tls: true
+    ca_cert: /config/ca.pem
+    # client_cert: /config/exporter.pem   # if the HSM requires mutual TLS
+    # client_key: /config/exporter-key.pem
+    timeout: 5
+    collect_selftest: false   # 9A CRYPTO, if the security policy enables it for this client
+    # test_akb_file: /config/probe-state.json   # the probe's --provision file: adds a 7E key check
+    labels: {site: phx-dc1}
+
+  - name: phx-hsm-02
+    host: 10.30.40.12
+    fleet: auth-prod
+    expect_mfk_check: 08D7B4
+    tls: true
+    ca_cert: /config/ca.pem
+    labels: {site: phx-dc1}
+
+  - name: dal-hsm-01
+    host: 10.60.40.11
+    fleet: auth-prod
+    expect_mfk_check: 08D7B4
+    tls: true
+    ca_cert: /config/ca.pem
+    labels: {site: dal-dc2}

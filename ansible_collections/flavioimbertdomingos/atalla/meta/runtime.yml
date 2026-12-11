@@ -1,0 +1,9 @@
+---
+requires_ansible: ">=2.15.0"
+action_groups:
+  atalla:
+    - atalla_facts
+    - atalla_command
+    - atalla_key_check
+    - atalla_mfk_translate
+    - atalla_mfk_promote

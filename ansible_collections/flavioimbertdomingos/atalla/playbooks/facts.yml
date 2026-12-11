@@ -1,0 +1,35 @@
+---
+# Print identity and MFK state of every HSM in a group. Read-only.
+#
+#   ansible-playbook flavioimbertdomingos.atalla.facts -i inventory.yml -e atalla_fleet=auth_prod
+#
+# Per host or group: atalla_host (default: inventory name), atalla_port (7000), atalla_tls (false),
+# atalla_validate_certs (true), atalla_ca_path, atalla_client_cert, atalla_client_key.
+- name: Atalla facts
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  module_defaults:
+    group/flavioimbertdomingos.atalla.atalla:
+      host: "{{ atalla_host | default(inventory_hostname) }}"
+      port: "{{ atalla_port | default(7000) }}"
+      tls: "{{ atalla_tls | default(false) }}"
+      validate_certs: "{{ atalla_validate_certs | default(true) }}"
+      ca_path: "{{ atalla_ca_path | default(omit) }}"
+      client_cert: "{{ atalla_client_cert | default(omit) }}"
+      client_key: "{{ atalla_client_key | default(omit) }}"
+  tasks:
+    - name: Gather facts
+      flavioimbertdomingos.atalla.atalla_facts:
+        gather: "{{ atalla_gather | default(['identity', 'keys']) }}"
+
+    - name: Show them
+      ansible.builtin.debug:
+        msg: >-
+          {{ ansible_facts.atalla.identity.product | default('?') }} serial {{ ansible_facts.atalla.identity.serial | default('?') }}
+          software {{ ansible_facts.atalla.identity.software | default('?') }},
+          MFK {{ ansible_facts.atalla.mfk_check_digits }},
+          pending MFK {{ ansible_facts.atalla.pmfk_check_digits or 'none' }},
+          echo {{ (ansible_facts.atalla.echo_seconds * 1000) | round(1) }} ms

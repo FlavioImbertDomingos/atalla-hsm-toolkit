@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Run the Atalla synthetic transaction probe for %i every {{ atalla_probe_interval }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ atalla_probe_interval }}
+RandomizedDelaySec=20
+Unit=atalla-probe@%i.service
+
+[Install]
+WantedBy=timers.target

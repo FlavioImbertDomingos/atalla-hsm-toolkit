@@ -1,0 +1,120 @@
+---
+- name: Probe and textfile directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ atalla_probe_dir }}", "{{ atalla_probe_textfile_dir }}"]
+  tags: [install]
+
+- name: Install the probe
+  ansible.builtin.copy:
+    src: probe_atalla.py
+    dest: "{{ atalla_probe_dir }}/probe_atalla.py"
+    mode: "0755"
+  tags: [install]
+
+- name: Build the argument list for each target
+  ansible.builtin.set_fact:
+    _atalla_probe_args: >-
+      {%- set out = {} -%}
+      {%- for t in atalla_probe_targets -%}
+        {#- a namespace, because a plain `set` inside an inner for loop does not survive the loop -#}
+        {%- set ns = namespace(a=['--host', t.host, '--port', (t.port | default(7000) | string), '--name', t.name,
+                                  '--state-file', t.state_file | default(atalla_probe_dir ~ '/' ~ t.name ~ '.json')]) -%}
+        {%- if t.tls | default(false) -%}{%- set ns.a = ns.a + ['--tls'] -%}{%- endif -%}
+        {%- for opt in ['cafile', 'cert', 'key'] -%}
+          {%- if t[opt] is defined -%}{%- set ns.a = ns.a + ['--' ~ opt, t[opt]] -%}{%- endif -%}
+        {%- endfor -%}
+        {%- for flag in ['generate', 'pin', 'selftest'] -%}
+          {%- if t[flag] | default(false) -%}{%- set ns.a = ns.a + ['--' ~ flag] -%}{%- endif -%}
+        {%- endfor -%}
+        {%- set _ = out.update({t.name: ns.a}) -%}
+      {%- endfor -%}
+      {{ out }}
+  tags: [always]
+
+- name: Provision the test keys once per state file (keys are generated under the MFK; nothing else changes)
+  ansible.builtin.command:
+    argv: "{{ [atalla_probe_python, atalla_probe_dir ~ '/probe_atalla.py', '--provision'] + _atalla_probe_args[item.name] }}"
+    creates: "{{ item.state_file | default(atalla_probe_dir ~ '/' ~ item.name ~ '.json') }}"
+  environment:
+    ATALLA_EXPECT_MFK_CHECK: "{{ item.expect_mfk_check | default('') }}"   # refuses to make keys under the wrong MFK
+  register: _atalla_provision
+  failed_when: false   # a refusal shows up as a failed run below, with the reason
+  loop: "{{ atalla_probe_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.provision | default(true) | bool
+  tags: [provision]
+
+- name: Run one synthetic transaction per HSM
+  ansible.builtin.command:
+    argv: >-
+      {{ [atalla_probe_python, atalla_probe_dir ~ '/probe_atalla.py'] + _atalla_probe_args[item.name]
+         + ['--prom-textfile', atalla_probe_textfile_dir ~ '/atalla_probe_' ~ item.name ~ '.prom'] }}
+  environment:
+    ATALLA_EXPECT_MFK_CHECK: "{{ item.expect_mfk_check | default('') }}"
+  loop: "{{ atalla_probe_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _atalla_probe_runs
+  changed_when: false
+  failed_when: false
+  tags: [run]
+
+- name: Report each HSM
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.item.name }} from {{ inventory_hostname }}: rc={{ item.rc }}
+      steps={{ (item.stdout | from_json).steps | default({}) }}
+      {{ (item.stdout | from_json).error | default('') }}
+  loop: "{{ _atalla_probe_runs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  tags: [run]
+
+- name: Fail the play when any HSM failed its synthetic transaction
+  ansible.builtin.assert:
+    that: _atalla_probe_runs.results | map(attribute='rc') | select('ne', 0) | list | length == 0
+    fail_msg: >-
+      Synthetic transaction failed from {{ inventory_hostname }} for:
+      {{ _atalla_probe_runs.results | selectattr('rc', 'ne', 0) | map(attribute='item.name') | join(', ') }}
+    success_msg: "All {{ atalla_probe_targets | length }} HSM(s) healthy from {{ inventory_hostname }}"
+  when: atalla_probe_fail_play | bool
+  tags: [run]
+
+- name: Timers
+  when: atalla_probe_install_timers | bool
+  tags: [timer]
+  block:
+    - name: Per-HSM environment file for the timer
+      ansible.builtin.copy:
+        dest: "{{ atalla_probe_dir }}/{{ item.name }}.env"
+        content: |
+          ATALLA_EXPECT_MFK_CHECK={{ item.expect_mfk_check | default('') }}
+          ATALLA_PROBE_ARGS={{ _atalla_probe_args[item.name] | map('quote') | join(' ') }}
+        mode: "0600"
+      loop: "{{ atalla_probe_targets }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Systemd units
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+      loop: [atalla-probe@.service, atalla-probe@.timer]
+      notify: Reload systemd
+
+    - name: Flush handlers so the units exist before enabling
+      ansible.builtin.meta: flush_handlers
+
+    - name: One timer per HSM
+      ansible.builtin.systemd_service:
+        name: "atalla-probe@{{ item.name }}.timer"
+        enabled: true
+        state: started
+      loop: "{{ atalla_probe_targets }}"
+      loop_control:
+        label: "{{ item.name }}"

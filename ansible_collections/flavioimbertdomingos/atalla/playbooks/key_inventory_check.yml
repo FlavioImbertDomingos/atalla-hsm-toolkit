@@ -1,0 +1,65 @@
+---
+# Reconcile the key inventory against every HSM in a fleet: each AKB must open on each unit
+# and give the check digits recorded for it (7E). Read-only. Writes a Markdown evidence report
+# for the key custodians' quarterly review and fails if any key does not reconcile anywhere.
+#
+#   ansible-playbook flavioimbertdomingos.atalla.key_inventory_check -i inventory.yml \
+#       -e atalla_fleet=auth_prod -e atalla_key_inventory=/secure/keys.yml
+#
+# keys.yml is a list of {name, akb, check_digits} plus anything you track (owner, partner,
+# usage, ticket). AKBs are encrypted under the MFK, but treat the file as sensitive anyway.
+- name: Atalla key inventory reconciliation
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    atalla_inventory_report_path: /tmp/atalla-key-inventory-report.md
+    _keys: "{{ lookup('ansible.builtin.file', atalla_key_inventory) | from_yaml }}"
+  module_defaults:
+    group/flavioimbertdomingos.atalla.atalla:
+      host: "{{ atalla_host | default(inventory_hostname) }}"
+      port: "{{ atalla_port | default(7000) }}"
+      tls: "{{ atalla_tls | default(false) }}"
+      validate_certs: "{{ atalla_validate_certs | default(true) }}"
+      ca_path: "{{ atalla_ca_path | default(omit) }}"
+      client_cert: "{{ atalla_client_cert | default(omit) }}"
+      client_key: "{{ atalla_client_key | default(omit) }}"
+  tasks:
+    - name: Check every key on this HSM
+      flavioimbertdomingos.atalla.atalla_key_check:
+        keys: "{{ _keys }}"
+        fail_on_mismatch: false
+      register: _atalla_kc
+
+    - name: Summary for this HSM
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ _atalla_kc.summary.ok }} ok, {{ _atalla_kc.summary.mismatch }} mismatch, {{ _atalla_kc.summary.rejected }} rejected"
+
+    - name: Write the evidence report
+      ansible.builtin.copy:
+        dest: "{{ atalla_inventory_report_path }}"
+        mode: "0644"
+        content: |
+          # Atalla key inventory reconciliation
+
+          - Generated: {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
+          - Inventory: {{ atalla_key_inventory }} ({{ _keys | length }} keys)
+          - HSMs: {{ ansible_play_hosts_all | join(', ') }}
+
+          | Key | Recorded check digits | {{ ansible_play_hosts_all | join(' | ') }} |
+          | --- | --- |{% for h in ansible_play_hosts_all %} --- |{% endfor %}
+
+          {% for k in _keys %}
+          | {{ k.name }} | {{ k.check_digits }} |{% for h in ansible_play_hosts_all %}{% set r = hostvars[h]._atalla_kc.results | selectattr('name', 'equalto', k.name) | first %} {{ 'ok' if r.status == 'ok' else r.status | upper ~ ' (' ~ r.actual ~ ')' }} |{% endfor %}
+
+          {% endfor %}
+      run_once: true
+
+    - name: Fail when any key does not reconcile on this HSM
+      ansible.builtin.assert:
+        that: _atalla_kc.summary.mismatch + _atalla_kc.summary.rejected == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ _atalla_kc.results | rejectattr('status', 'equalto', 'ok') | map(attribute='name') | join(', ') }}
+          do not reconcile (see {{ atalla_inventory_report_path }})
+        success_msg: "All {{ _keys | length }} keys reconcile on {{ inventory_hostname }}"

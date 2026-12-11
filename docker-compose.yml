@@ -1,0 +1,108 @@
+# Atalla toolkit demo. Two commands:
+#
+#   docker compose up -d --build        the monitoring stack, watching three mock HSMs
+#   docker compose run --rm demo        the Ansible story (facts, fleet check, broken unit,
+#                                       key inventory, a full MFK change) against the same HSMs
+#
+# Then open Grafana http://localhost:3000 (admin/admin), Prometheus http://localhost:9090/alerts,
+# Alertmanager http://localhost:9093, exporter http://localhost:9742/metrics.
+# Break a unit by hand:  python3 demo/mockctl.py http://localhost:7083 scenario wrong-mfk
+x-mock: &mock
+  build: ./mock-atalla
+  image: atalla-toolkit/mock-atalla:latest
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:7080/mock/health',timeout=2)"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
+services:
+  mock-hsm-1:
+    <<: *mock
+    environment: {MOCK_SERIAL: AT1K-000121}
+    ports: ["7000:7000", "7081:7080"]
+  mock-hsm-2:
+    <<: *mock
+    environment: {MOCK_SERIAL: AT1K-000122}
+    ports: ["7082:7080"]
+  mock-hsm-3:
+    <<: *mock
+    environment: {MOCK_SERIAL: AT1K-000123}
+    ports: ["7083:7080"]
+
+  atalla-exporter:
+    build: ./exporter
+    image: atalla-toolkit/atalla-exporter:latest
+    environment:
+      ATALLA_EXPORTER_CONFIG: /config/atalla-exporter.demo.yml
+    volumes: ["./config:/config:ro"]
+    ports: ["9742:9742"]
+    depends_on:
+      mock-hsm-1: {condition: service_healthy}
+      mock-hsm-2: {condition: service_healthy}
+      mock-hsm-3: {condition: service_healthy}
+    restart: unless-stopped
+
+  # the synthetic probe as an auth host would run it, writing node_exporter textfiles
+  probe:
+    image: python:3.12-slim
+    command: ["sh", "/probe/demo-loop.sh"]
+    volumes: ["./probe:/probe:ro", "probe-state:/state", "textfile:/textfile"]
+    depends_on:
+      mock-hsm-1: {condition: service_healthy}
+      mock-hsm-2: {condition: service_healthy}
+      mock-hsm-3: {condition: service_healthy}
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command: ["--collector.disable-defaults", "--collector.textfile", "--collector.textfile.directory=/textfile"]
+    volumes: ["textfile:/textfile:ro"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d", "--web.enable-lifecycle"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts:/etc/prometheus/alerts:ro
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes: ["./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["9093:9093"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atalla-hsm.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  demo:
+    build: .
+    profiles: ["demo"]
+    depends_on:
+      mock-hsm-1: {condition: service_healthy}
+      mock-hsm-2: {condition: service_healthy}
+      mock-hsm-3: {condition: service_healthy}
+    environment:
+      DEMO_RESET_AT_END: ${DEMO_RESET_AT_END:-1}
+
+volumes:
+  probe-state:
+  textfile:
+  prometheus-data:
+  grafana-data:

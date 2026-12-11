@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  COLL: ansible_collections/flavioimbertdomingos/atalla
+
+jobs:
+  tests:
+    name: Probe, exporter, modules and playbooks against the mock (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ansible-core pytest cryptography prometheus-client PyYAML ruff
+      - name: Ruff
+        run: ruff check . && ruff format --check .
+      - name: The probe shipped in the role is the same file as probe/
+        run: cmp probe/probe_atalla.py $COLL/roles/atalla_probe/files/probe_atalla.py
+      - name: The dashboard JSON is generated from build_dashboard.py
+        run: python grafana/build_dashboard.py && git diff --exit-code grafana/dashboards
+      - name: Pytest
+        run: python -m pytest -q tests
+
+  sanity:
+    name: ansible-test sanity, ansible-doc, galaxy build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core
+      - run: cd $COLL && ansible-test sanity --python 3.12 --requirements --skip-test pylint
+      - name: ansible-doc renders every module
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
+        run: |
+          for m in atalla_facts atalla_command atalla_key_check atalla_mfk_translate atalla_mfk_promote; do
+            ansible-doc -t module flavioimbertdomingos.atalla.$m > /dev/null
+          done
+      - name: Playbook syntax (including the exporter role, which needs systemd to run)
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
+        run: |
+          for p in facts fleet_compare key_inventory_check mfk_rotation probes exporter; do
+            ansible-playbook --syntax-check flavioimbertdomingos.atalla.$p
+          done
+      - run: cd $COLL && ansible-galaxy collection build --output-path /tmp/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collection-tarball
+          path: /tmp/build/*.tar.gz
+
+  rules:
+    name: promtool check and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD/prometheus:/prom:ro" --entrypoint promtool prom/prometheus:v3.5.0 check rules /prom/alerts/atalla.rules.yml
+          docker run --rm -v "$PWD/prometheus:/prom:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /prom/alerts/atalla.rules.test.yml
+          docker run --rm -v "$PWD/prometheus:/prom:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /prom/prometheus.yml
+      - run: |
+          docker run --rm -v "$PWD/alertmanager:/am:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config /am/alertmanager.yml
+
+  demo-story:
+    name: The demo story, three mocks, no Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core cryptography
+      - name: Start three mock HSMs
+        run: |
+          for i in 1 2 3; do
+            (MOCK_PORT=1700$i MOCK_STATUS_PORT=0 MOCK_CONTROL_PORT=1708$i MOCK_SERIAL=AT1K-00012$i \
+              nohup python3 mock-atalla/atalla_mock.py > /tmp/mock$i.log 2>&1 &)
+          done
+          for i in 1 2 3; do
+            for t in $(seq 1 30); do curl -sf http://127.0.0.1:1708$i/mock/health && break; sleep 1; done
+          done
+      - name: Run demo/run.sh
+        env:
+          HSM1: 127.0.0.1:17001
+          HSM2: 127.0.0.1:17002
+          HSM3: 127.0.0.1:17003
+          CTL1: http://127.0.0.1:17081
+          CTL2: http://127.0.0.1:17082
+          CTL3: http://127.0.0.1:17083
+        run: sh demo/run.sh
+
+  compose:
+    name: docker compose (stack + story)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: Exporter reports three healthy HSMs
+        run: |
+          for i in $(seq 1 30); do
+            n=$(curl -sf http://localhost:9742/metrics | grep -c '^atalla_up{.*} 1.0$' || true)
+            [ "$n" = 3 ] && exit 0; sleep 2
+          done
+          docker compose logs; exit 1
+      - name: A unit on the wrong MFK shows up in the metrics
+        run: |
+          python3 demo/mockctl.py http://localhost:7083 scenario wrong-mfk
+          curl -sf http://localhost:9742/metrics | grep 'atalla_mfk_check_match{.*hsm="dal-hsm-01".*} 0.0'
+          python3 demo/mockctl.py http://localhost:7083 scenario healthy
+      - name: The story in the demo container
+        run: docker compose run --rm demo
+      - name: Synthetic probe textfiles reach Prometheus
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf 'http://localhost:9090/api/v1/query?query=hsm_probe_up' | grep -q '"probe":"atalla"' && exit 0; sleep 3
+          done
+          exit 1
+      - if: always()
+        run: docker compose down -v

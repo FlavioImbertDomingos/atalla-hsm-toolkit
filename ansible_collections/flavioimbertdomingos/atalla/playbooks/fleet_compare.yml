@@ -1,0 +1,110 @@
+---
+# Compare every Atalla in a fleet against a reference unit and against the MFK ceremony record.
+# HSMs that serve the same authorization hosts must hold the same MFK, the same pending MFK during
+# a change, and run the same software. Writes a Markdown + JSON evidence report, fails on any difference.
+# Read-only (00, 9A ID, 9A KEY).
+#
+#   ansible-playbook flavioimbertdomingos.atalla.fleet_compare -i inventory.yml -e atalla_fleet=auth_prod
+#
+# Optional vars:
+#   atalla_expected_mfk_check: 08D7B4      # from the MFK ceremony record; strongly recommended
+#   atalla_expected_software: "1.40"
+#   atalla_fleet_reference: phx-hsm-01     # default: first host in the group
+#   atalla_compare_report_path: /tmp/atalla-fleet-report.md
+- name: Atalla fleet consistency check
+  hosts: "{{ atalla_fleet | default('atalla') }}"
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    atalla_expected_mfk_check: ""
+    atalla_expected_software: ""
+    atalla_compare_report_path: /tmp/atalla-fleet-report.md
+    atalla_compare_report_json: /tmp/atalla-fleet-report.json
+    _reference: "{{ atalla_fleet_reference | default(ansible_play_hosts_all | first) }}"
+  module_defaults:
+    group/flavioimbertdomingos.atalla.atalla:
+      host: "{{ atalla_host | default(inventory_hostname) }}"
+      port: "{{ atalla_port | default(7000) }}"
+      tls: "{{ atalla_tls | default(false) }}"
+      validate_certs: "{{ atalla_validate_certs | default(true) }}"
+      ca_path: "{{ atalla_ca_path | default(omit) }}"
+      client_cert: "{{ atalla_client_cert | default(omit) }}"
+      client_key: "{{ atalla_client_key | default(omit) }}"
+  tasks:
+    - name: Gather facts from each HSM (read-only)
+      flavioimbertdomingos.atalla.atalla_facts:
+
+    - name: Build a comparable summary of this HSM
+      ansible.builtin.set_fact:
+        _atalla_summary:
+          serial: "{{ ansible_facts.atalla.identity.serial | default('') }}"
+          software: "{{ ansible_facts.atalla.identity.software | default('') }}"
+          mfk: "{{ ansible_facts.atalla.mfk_check_digits[:6] }}"
+          pmfk: "{{ ansible_facts.atalla.pmfk_check_digits[:6] }}"
+
+    - name: Compare against the reference HSM and the ceremony record
+      ansible.builtin.set_fact:
+        _atalla_diffs: >-
+          {%- set ref = hostvars[_reference]._atalla_summary -%}
+          {%- set me = _atalla_summary -%}
+          {%- set out = [] -%}
+          {%- for k in ['mfk', 'pmfk', 'software'] -%}
+            {%- if me[k] != ref[k] -%}
+              {%- set _ = out.append({'section': k, 'this': me[k], 'expected': ref[k], 'source': 'reference ' ~ _reference}) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- set e = atalla_expected_mfk_check | upper -%}
+          {%- if e and me.mfk[:e | length] != e[:me.mfk | length] -%}
+            {%- set _ = out.append({'section': 'mfk_vs_ceremony', 'this': me.mfk, 'expected': e, 'source': 'ceremony record'}) -%}
+          {%- endif -%}
+          {%- if atalla_expected_software and me.software != atalla_expected_software -%}
+            {%- set _ = out.append({'section': 'expected_software', 'this': me.software, 'expected': atalla_expected_software, 'source': 'atalla_expected_software'}) -%}
+          {%- endif -%}
+          {{ out }}
+
+    - name: Show differences
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} {{ item.section }}: has {{ item.this or 'none' }}, expected {{ item.expected or 'none' }} ({{ item.source }})"
+      loop: "{{ _atalla_diffs }}"
+      loop_control:
+        label: "{{ item.section }}"
+
+    - name: Write the evidence report (Markdown)
+      ansible.builtin.copy:
+        dest: "{{ atalla_compare_report_path }}"
+        mode: "0644"
+        content: |
+          # Atalla fleet consistency report
+
+          - Generated: {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
+          - Fleet: {{ atalla_fleet | default('atalla') }}
+          - Reference HSM: {{ _reference }}
+          - MFK check digits on the ceremony record: {{ atalla_expected_mfk_check or 'not given' }}
+          - Expected software: {{ atalla_expected_software or 'not given' }}
+
+          | HSM | Serial | Software | MFK | Pending MFK | Result |
+          | --- | --- | --- | --- | --- | --- |
+          {% for h in ansible_play_hosts_all %}
+          {% set s = hostvars[h]._atalla_summary %}
+          | {{ h }} | {{ s.serial }} | {{ s.software }} | {{ s.mfk }} | {{ s.pmfk or '-' }} | {{ 'OK' if hostvars[h]._atalla_diffs | length == 0 else 'DIFFERS: ' ~ (hostvars[h]._atalla_diffs | map(attribute='section') | join(', ')) }} |
+          {% endfor %}
+      run_once: true
+
+    - name: Write the evidence report (JSON)
+      ansible.builtin.copy:
+        dest: "{{ atalla_compare_report_json }}"
+        mode: "0644"
+        content: >-
+          {%- set out = {} -%}
+          {%- for h in ansible_play_hosts_all -%}
+            {%- set _ = out.update({h: {'summary': hostvars[h]._atalla_summary, 'differences': hostvars[h]._atalla_diffs}}) -%}
+          {%- endfor -%}
+          {{ out | to_nice_json }}
+      run_once: true
+
+    - name: Fail when any HSM differs
+      ansible.builtin.assert:
+        that: _atalla_diffs | length == 0
+        fail_msg: "{{ inventory_hostname }} is out of line in: {{ _atalla_diffs | map(attribute='section') | join(', ') }} (see {{ atalla_compare_report_path }})"
+        success_msg: "{{ inventory_hostname }} matches {{ _reference }}{{ ' and the ceremony record' if atalla_expected_mfk_check else '' }}"

@@ -1,0 +1,140 @@
+# Unit tests for the alert rules:  promtool test rules prometheus/alerts/atalla.rules.test.yml
+
+rule_files:
+  - atalla.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # host port down for 2 minutes
+  - interval: 30s
+    input_series:
+      - series: 'atalla_up{hsm="phx-hsm-01", fleet="auth-prod"}'
+        values: "1 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AtallaHostPortDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AtallaHostPortDown
+        exp_alerts:
+          - exp_labels: {severity: critical, hsm: phx-hsm-01, fleet: auth-prod}
+            exp_annotations:
+              summary: "Atalla phx-hsm-01 does not answer on the host port"
+              description: "The 00 echo command to phx-hsm-01 has failed for 2 minutes. Authorization hosts using this HSM are failing over or declining. Check the network path, the TLS settings on the SCA, and the HSM front panel."
+
+  # one unit of three restored onto the wrong MFK: mismatch on that unit, and the fleet has 2 MFKs
+  - interval: 30s
+    input_series:
+      - series: 'atalla_mfk_info{hsm="phx-hsm-01", fleet="auth-prod", check_digits="08D7B4"}'
+        values: "1x4"
+      - series: 'atalla_mfk_info{hsm="phx-hsm-02", fleet="auth-prod", check_digits="08D7B4"}'
+        values: "1x4"
+      - series: 'atalla_mfk_info{hsm="dal-hsm-01", fleet="auth-prod", check_digits="3F91C2"}'
+        values: "1x4"
+      - series: 'atalla_mfk_check_match{hsm="dal-hsm-01", fleet="auth-prod", expected="08D7B4"}'
+        values: "0x4"
+      - series: 'atalla_mfk_info{hsm="lab-hsm-01", fleet="lab", check_digits="AAAAAA"}'
+        values: "1x4"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AtallaFleetMfkDiverged
+        exp_alerts:
+          - exp_labels: {severity: critical, fleet: auth-prod}
+            exp_annotations:
+              summary: "Fleet auth-prod holds 2 different MFKs"
+              description: "HSMs that serve the same applications must hold the same MFK. Look at atalla_mfk_info{fleet=\"auth-prod\"} to find the odd one out. Common causes: a 9F promote that ran on some units only, or a unit restored from the wrong Backup Operator cards."
+      - eval_time: 1m
+        alertname: AtallaMfkMismatch
+        exp_alerts:
+          - exp_labels: {severity: critical, hsm: dal-hsm-01, fleet: auth-prod, expected: "08D7B4"}
+            exp_annotations:
+              summary: "Atalla dal-hsm-01 MFK check digits do not match the ceremony record"
+              description: "dal-hsm-01 reports MFK check digits that differ from 08D7B4. Every AKB in the key database will fail on this unit. Take it out of the load balancer pool and compare against the ceremony record before anything else."
+
+  # MFK change in progress: two units loaded different pending MFKs
+  - interval: 30s
+    input_series:
+      - series: 'atalla_pmfk_info{hsm="phx-hsm-01", fleet="auth-prod", check_digits="5C0E11"}'
+        values: "1x4"
+      - series: 'atalla_pmfk_info{hsm="phx-hsm-02", fleet="auth-prod", check_digits="9B7720"}'
+        values: "1x4"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AtallaFleetPendingMfkDiverged
+        exp_alerts:
+          - exp_labels: {severity: warning, fleet: auth-prod}
+            exp_annotations:
+              summary: "Fleet auth-prod has 2 different pending MFKs"
+              description: "An MFK change is under way but the pending MFK differs between units. Keys translated with 9E on one unit will not open on the others after 9F. Stop the change and reload the pending MFK."
+
+  # pending MFK left loaded: fires after 24h, not before
+  - interval: 4m
+    input_series:
+      - series: 'atalla_pmfk_loaded{hsm="phx-hsm-01", fleet="auth-prod"}'
+        values: "1x400"
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: AtallaPendingMfkLingering
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: AtallaPendingMfkLingering
+        exp_alerts:
+          - exp_labels: {severity: warning, hsm: phx-hsm-01, fleet: auth-prod}
+            exp_annotations:
+              summary: "Atalla phx-hsm-01 has had a pending MFK loaded for over a day"
+              description: "A pending MFK is normal during a change window. After a day it usually means a change was started and not finished (9E done, 9F not run). Check the change ticket."
+
+  # TLS certificate buckets: 20 days -> warning only, 3 days -> critical only
+  - interval: 30s
+    input_series:
+      - series: 'atalla_tls_certificate_expiry_timestamp_seconds{hsm="a", fleet="f", subject="CN=a"}'
+        values: "1728000x4"
+      - series: 'atalla_tls_certificate_expiry_timestamp_seconds{hsm="b", fleet="f", subject="CN=b"}'
+        values: "259200x4"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AtallaTlsCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: {severity: warning, hsm: a, fleet: f, subject: "CN=a"}
+            exp_annotations:
+              summary: "Atalla a TLS certificate expires in 20 days"
+              description: "The host port server certificate (CN=a) expires soon. Renew it from the SCA before clients start rejecting the handshake."
+      - eval_time: 0m
+        alertname: AtallaTlsCertificateExpiringCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, hsm: b, fleet: f, subject: "CN=b"}
+            exp_annotations:
+              summary: "Atalla b TLS certificate expires in 3 days"
+              description: "The host port server certificate (CN=b) expires within a week, or has expired. Applications will lose the HSM when it does."
+
+  # command errors: one new error reply fires
+  - interval: 1m
+    input_series:
+      - series: 'atalla_command_errors_total{hsm="a", fleet="f", command="7E", code="0301"}'
+        values: "0 0 1 1"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AtallaCommandErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, hsm: a, fleet: f, command: "7E", code: "0301"}
+            exp_annotations:
+              summary: "Atalla a returned error 0301 to command 7E"
+              description: "The exporter got an error reply. On a monitoring command this usually means the security policy disabled it (ask the security administrators) or the key it uses is not valid under this MFK."
+
+  # synthetic probe failing for 10 minutes
+  - interval: 1m
+    input_series:
+      - series: 'hsm_probe_up{probe="atalla", hsm="phx-hsm-01", host="10.30.40.11", instance="auth-host-01"}'
+        values: "1 0 0 0 0 0 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AtallaSyntheticTransactionFailing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AtallaSyntheticTransactionFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, probe: atalla, hsm: phx-hsm-01, host: 10.30.40.11, instance: auth-host-01}
+            exp_annotations:
+              summary: "Synthetic transaction to Atalla phx-hsm-01 fails from auth-host-01"
+              description: "probe_atalla.py on auth-host-01 has failed for 10 minutes. Look at hsm_probe_step_ok to see which step (echo, mfk, key_check, generate, pin) and at the journal: journalctl -t atalla-probe."

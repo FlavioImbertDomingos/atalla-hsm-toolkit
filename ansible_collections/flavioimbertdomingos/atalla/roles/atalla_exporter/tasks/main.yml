@@ -1,0 +1,72 @@
+---
+- name: At least one HSM is configured
+  ansible.builtin.assert:
+    that: atalla_exporter_hsms | length > 0
+    fail_msg: "Set atalla_exporter_hsms (see roles/atalla_exporter/defaults/main.yml)"
+
+- name: Service user
+  ansible.builtin.user:
+    name: "{{ atalla_exporter_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Copy a local checkout of the exporter
+  ansible.builtin.copy:
+    src: "{{ atalla_exporter_src }}/"
+    dest: "{{ atalla_exporter_venv }}-src/"
+    mode: "0755"
+  when: atalla_exporter_src | length > 0
+
+- name: Install into a virtualenv
+  ansible.builtin.pip:
+    name: "{{ (atalla_exporter_venv ~ '-src') if atalla_exporter_src | length > 0 else atalla_exporter_pip_spec }}"
+    virtualenv: "{{ atalla_exporter_venv }}"
+    virtualenv_command: "{{ atalla_exporter_python }} -m venv"
+  notify: Restart atalla-exporter
+
+- name: Configuration directory
+  ansible.builtin.file:
+    path: "{{ atalla_exporter_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ atalla_exporter_user }}"
+    mode: "0750"
+
+- name: Configuration
+  ansible.builtin.template:
+    src: atalla-exporter.yml.j2
+    dest: "{{ atalla_exporter_config_dir }}/atalla-exporter.yml"
+    owner: root
+    group: "{{ atalla_exporter_user }}"
+    mode: "0640"
+  notify: Restart atalla-exporter
+
+- name: Systemd unit
+  ansible.builtin.template:
+    src: atalla-exporter.service.j2
+    dest: /etc/systemd/system/atalla-exporter.service
+    mode: "0644"
+  notify: Restart atalla-exporter
+
+- name: Running and enabled
+  ansible.builtin.systemd_service:
+    name: atalla-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Flush handlers before the smoke test
+  ansible.builtin.meta: flush_handlers
+
+- name: Metrics answer and every HSM is up
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ atalla_exporter_port }}/metrics"
+    return_content: true
+  register: _metrics
+  retries: 10
+  delay: 3
+  until: _metrics.status == 200
+  failed_when: >-
+    _metrics.status != 200
+    or (_metrics.content | regex_findall('(?m)^atalla_up\{.*\} 1\.0$') | length) != (atalla_exporter_hsms | length)

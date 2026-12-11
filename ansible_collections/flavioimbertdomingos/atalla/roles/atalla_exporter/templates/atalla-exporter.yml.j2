@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+exporter:
+  port: {{ atalla_exporter_port }}
+  listen_address: {{ atalla_exporter_listen_address }}
+  log_level: {{ atalla_exporter_log_level }}
+hsms:
+{{ atalla_exporter_hsms | to_nice_yaml(indent=2) | indent(2, true) }}
