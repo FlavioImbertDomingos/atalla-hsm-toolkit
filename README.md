@@ -1,6 +1,11 @@
 # atalla-hsm-toolkit
 
 Automation and monitoring for Utimaco Atalla payment HSMs (AT1000, and the Ax160 units still in service).
+
+> **Status: learning project.** I built this to learn the Atalla platform. Everything here runs against
+> a mock HSM included in the repo, not a real unit, and the command field layouts are my reading of public
+> material. Read [what has and has not been verified](#honesty-section) before pointing any of it at a real HSM.
+
 Three parts that share one mock HSM and one test suite:
 
 ![The probe, the exporter and Ansible around a fleet of three Atallas: a healthy fleet, one unit on the wrong MFK, then a full MFK change](docs/img/atalla-toolkit-3d.gif)
