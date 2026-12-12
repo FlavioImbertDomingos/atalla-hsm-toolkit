@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compose "probe" service: what the systemd timers do on an auth host, as a loop.
 # Provisions one shared test-key file for the fleet, then probes every HSM every 30 s and
-# writes node_exporter textfiles.
+# writes node_exporter textfiles. With ATALLA_PROBE_SYSLOG set, each run also goes to the syslog collector.
 set -u
 STATE=/state/auth-prod.json
 EXPECT="${EXPECT_MFK_CHECK:-08D7B4}"

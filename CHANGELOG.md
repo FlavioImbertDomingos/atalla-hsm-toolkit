@@ -6,6 +6,23 @@
 - Interactive 3D page (`docs/3d/index.html`, three.js) showing the toolkit in seven scenes, the GIF and still
   rendered from it for the README, `scripts/render_animation.py` to regenerate them, and `docs/ANIMATION.md`.
 
+- Alerting: Alertmanager routing to PagerDuty (critical), Slack (#hsm-alerts, #hsm-key-custodians), Jira
+  incidents through the native Jira receiver (open, update, resolve, reopen within 24 h) and Jira audit tasks
+  for master key and policy events, a Watchdog alert to a dead man's switch, message templates, secrets as
+  files. `mock-receivers/` stands in for Slack, PagerDuty and Jira; `tests/test_alerting.py` runs the real
+  Alertmanager 0.35.1 against it.
+- Logs: RFC 5424 syslog audit events from the mock HSM and from the probe (`--syslog`, role variable
+  `atalla_probe_syslog`), Grafana Alloy collector configs (TLS for production), Loki with 13-month retention and
+  four log alert rules, an audit log row on the dashboard, optional Wazuh decoders and rules.
+  `tests/test_logging.py` runs the real Loki 3.7.11 and Alloy 1.22.1; `tests/test_wazuh.py` checks the patterns.
+- `docs/ALERTING.md`, `docs/LOGGING.md`; Grafana screenshots in the README.
+
+### Changed
+- Grafana dashboard rebuilt to cover every exporter metric, recording rule and probe series: firing alerts
+  table, per-HSM status table, state timelines for host port, status port, MFK match, pending MFK, key check
+  and self test, probe step results, exporter health, a Prometheus datasource selector, and annotations for
+  alerts, MFK changes and pending MFK loads.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

@@ -93,20 +93,31 @@ tests:
       - series: 'atalla_tls_certificate_expiry_timestamp_seconds{hsm="b", fleet="f", subject="CN=b"}'
         values: "259200x4"
     alert_rule_test:
-      - eval_time: 0m
+      - eval_time: 1m
         alertname: AtallaTlsCertificateExpiringSoon
         exp_alerts:
           - exp_labels: {severity: warning, hsm: a, fleet: f, subject: "CN=a"}
             exp_annotations:
               summary: "Atalla a TLS certificate expires in 20 days"
               description: "The host port server certificate (CN=a) expires soon. Renew it from the SCA before clients start rejecting the handshake."
-      - eval_time: 0m
+      - eval_time: 1m
         alertname: AtallaTlsCertificateExpiringCritical
         exp_alerts:
           - exp_labels: {severity: critical, hsm: b, fleet: f, subject: "CN=b"}
             exp_annotations:
               summary: "Atalla b TLS certificate expires in 3 days"
               description: "The host port server certificate (CN=b) expires within a week, or has expired. Applications will lose the HSM when it does."
+
+  # the Watchdog always fires
+  - interval: 1m
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: {severity: none}
+            exp_annotations:
+              summary: "Alerting pipeline heartbeat"
+              description: "This alert always fires. If the dead man's switch stops receiving it, alerting is broken."
 
   # command errors: one new error reply fires
   - interval: 1m

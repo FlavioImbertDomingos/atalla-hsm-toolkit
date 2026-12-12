@@ -1,6 +1,7 @@
 {
   "uid": "atalla-hsm",
   "title": "Atalla payment HSMs",
+  "description": "Utimaco Atalla fleet: host port, MFK and pending MFK, keys, TLS, synthetic transactions. Fed by atalla-exporter and probe_atalla.py (atalla-hsm-toolkit).",
   "tags": [
     "hsm",
     "atalla",
@@ -8,45 +9,94 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
-    "from": "now-1h",
+    "from": "now-6h",
     "to": "now"
   },
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Metrics and alerts",
+      "type": "link",
+      "url": "https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/blob/main/docs/MONITORING.md",
+      "targetBlank": true,
+      "icon": "doc"
+    },
+    {
+      "title": "MFK change runbook",
+      "type": "link",
+      "url": "https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/blob/main/docs/MFK-CHANGE.md",
+      "targetBlank": true,
+      "icon": "doc"
+    }
+  ],
   "templating": {
     "list": [
       {
+        "name": "datasource",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 0,
+        "refresh": 1
+      },
+      {
+        "name": "loki",
+        "label": "Loki",
+        "type": "datasource",
+        "query": "loki",
+        "current": {},
+        "hide": 0,
+        "refresh": 1
+      },
+      {
         "name": "fleet",
+        "label": "Fleet",
         "type": "query",
         "datasource": {
           "type": "prometheus",
-          "uid": "prometheus"
+          "uid": "${datasource}"
         },
-        "query": "label_values(atalla_up, fleet)",
+        "definition": "label_values(atalla_up, fleet)",
+        "query": {
+          "query": "label_values(atalla_up, fleet)",
+          "refId": "fleet"
+        },
         "refresh": 2,
         "includeAll": true,
         "multi": true,
+        "allValue": ".*",
         "current": {
           "text": "All",
           "value": "$__all"
-        }
+        },
+        "sort": 1
       },
       {
         "name": "hsm",
+        "label": "HSM",
         "type": "query",
         "datasource": {
           "type": "prometheus",
-          "uid": "prometheus"
+          "uid": "${datasource}"
         },
-        "query": "label_values(atalla_up{fleet=~\"$fleet\"}, hsm)",
+        "definition": "label_values(atalla_up{fleet=~\"$fleet\"}, hsm)",
+        "query": {
+          "query": "label_values(atalla_up{fleet=~\"$fleet\"}, hsm)",
+          "refId": "hsm"
+        },
         "refresh": 2,
         "includeAll": true,
         "multi": true,
+        "allValue": ".*",
         "current": {
           "text": "All",
           "value": "$__all"
-        }
+        },
+        "sort": 1
       }
     ]
   },
@@ -56,13 +106,40 @@
         "name": "Atalla alerts",
         "datasource": {
           "type": "prometheus",
-          "uid": "prometheus"
+          "uid": "${datasource}"
         },
-        "enable": true,
+        "enable": false,
         "iconColor": "red",
         "expr": "ALERTS{alertname=~\"Atalla.*\", alertstate=\"firing\"}",
+        "step": "60s",
         "titleFormat": "{{alertname}}",
-        "textFormat": "{{hsm}}{{fleet}}"
+        "textFormat": "{{fleet}} {{hsm}}"
+      },
+      {
+        "name": "MFK changed",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "expr": "(atalla_mfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"} unless atalla_mfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"} offset 2m) and on (hsm) (atalla_up offset 2m)",
+        "step": "60s",
+        "titleFormat": "MFK changed",
+        "textFormat": "{{hsm}} now on MFK {{check_digits}}"
+      },
+      {
+        "name": "Pending MFK loaded",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "(atalla_pmfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"} unless atalla_pmfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"} offset 2m) and on (hsm) (atalla_up offset 2m)",
+        "step": "60s",
+        "titleFormat": "Pending MFK loaded",
+        "textFormat": "{{hsm}} pending {{check_digits}}"
       }
     ]
   },
@@ -70,40 +147,42 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Fleet",
+      "title": "Fleet overview",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
         "y": 0,
         "w": 24,
         "h": 1
-      },
-      "collapsed": false,
-      "panels": []
+      }
     },
     {
       "id": 2,
       "type": "stat",
       "title": "HSMs answering",
+      "description": "Units that answered the 00 echo on the host port in the last scrape.",
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
           "expr": "sum(atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -120,6 +199,10 @@
                 "value": 1
               }
             ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
           }
         },
         "overrides": []
@@ -135,34 +218,36 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
-      },
-      "description": "Units that answered the 00 echo on the host port in the last scrape."
+        "justifyMode": "center",
+        "wideLayout": true
+      }
     },
     {
       "id": 3,
       "type": "stat",
       "title": "HSMs down",
+      "description": "Units whose host port did not answer. AtallaHostPortDown fires after 2 minutes.",
       "gridPos": {
-        "x": 4,
+        "x": 3,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
           "expr": "count(atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"} == 0) or vector(0)",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -179,6 +264,10 @@
                 "value": 1
               }
             ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
           }
         },
         "overrides": []
@@ -194,33 +283,36 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 4,
       "type": "stat",
-      "title": "Distinct MFKs in fleet",
+      "title": "MFKs per fleet",
+      "description": "Distinct MFK check digits in a fleet. Must be 1; 2 or more fires AtallaFleetMfkDiverged.",
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
           "expr": "max(atalla:fleet_distinct_mfk{fleet=~\"$fleet\"})",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -237,6 +329,10 @@
                 "value": 2
               }
             ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
           }
         },
         "overrides": []
@@ -252,34 +348,36 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
-      },
-      "description": "Must be 1. Two or more means some units hold a different MFK (AtallaFleetMfkDiverged)."
+        "justifyMode": "center",
+        "wideLayout": true
+      }
     },
     {
       "id": 5,
       "type": "stat",
-      "title": "MFK matches ceremony",
+      "title": "MFK vs ceremony",
+      "description": "Every unit's MFK check digits against expect_mfk_check (the ceremony record).",
       "gridPos": {
-        "x": 12,
+        "x": 9,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
           "expr": "min(atalla_mfk_check_match{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -297,17 +395,23 @@
               }
             ]
           },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
+          },
           "mappings": [
             {
               "type": "value",
               "options": {
-                "0": {
-                  "text": "NO",
-                  "color": "red"
-                },
                 "1": {
-                  "text": "YES",
-                  "color": "green"
+                  "text": "MATCH",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "MISMATCH",
+                  "color": "red",
+                  "index": 1
                 }
               }
             }
@@ -326,33 +430,36 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 6,
       "type": "stat",
-      "title": "Pending MFK loaded",
+      "title": "Pending MFK",
+      "description": "Units with a pending MFK loaded. Expected only during an MFK change window.",
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "max(atalla_pmfk_loaded{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "expr": "sum(atalla_pmfk_loaded{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -369,6 +476,10 @@
                 "value": 1
               }
             ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
           },
           "mappings": [
             {
@@ -376,11 +487,8 @@
               "options": {
                 "0": {
                   "text": "none",
-                  "color": "green"
-                },
-                "1": {
-                  "text": "LOADED",
-                  "color": "orange"
+                  "color": "green",
+                  "index": 0
                 }
               }
             }
@@ -399,34 +507,36 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
-      },
-      "description": "A pending MFK means an MFK change is in progress (9E then 9F)."
+        "justifyMode": "center",
+        "wideLayout": true
+      }
     },
     {
       "id": 7,
       "type": "stat",
-      "title": "Synthetic transactions OK",
+      "title": "Self test",
+      "description": "9A CRYPTO on every unit that has collect_selftest enabled.",
       "gridPos": {
-        "x": 20,
+        "x": 15,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "min(hsm_probe_up{probe=\"atalla\", hsm=~\"$hsm\"})",
+          "expr": "min(atalla_selftest_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
           "legendFormat": "__auto",
           "refId": "A",
-          "instant": true
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -444,17 +554,23 @@
               }
             ]
           },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
+          },
           "mappings": [
             {
               "type": "value",
               "options": {
-                "0": {
-                  "text": "NO",
-                  "color": "red"
-                },
                 "1": {
-                  "text": "YES",
-                  "color": "green"
+                  "text": "PASS",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
                 }
               }
             }
@@ -473,131 +589,122 @@
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center"
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 8,
-      "type": "table",
-      "title": "HSM inventory",
+      "type": "stat",
+      "title": "Stored key check",
+      "description": "The exporter's test AKB still gives its recorded check digits (7E) on every unit that has one.",
       "gridPos": {
-        "x": 0,
-        "y": 5,
-        "w": 24,
-        "h": 7
+        "x": 18,
+        "y": 1,
+        "w": 3,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "atalla_info{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "expr": "min(atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "atalla_mfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "__auto",
-          "refId": "B",
-          "instant": true,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value #A": true,
-              "Value #B": true,
-              "__name__": true,
-              "job": true,
-              "instance": true
-            },
-            "renameByName": {
-              "check_digits": "MFK check digits"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true
-      },
-      "description": "Identity from 9A ID and MFK check digits from 9A KEY. Every row in a fleet should show the same MFK."
-    },
-    {
-      "id": 9,
-      "type": "row",
-      "title": "Host port",
-      "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 24,
-        "h": 1
-      },
-      "collapsed": false,
-      "panels": []
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Echo round trip (00)",
-      "gridPos": {
-        "x": 0,
-        "y": 13,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\", command=\"00\"}",
-          "legendFormat": "{{hsm}}",
-          "refId": "A"
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never",
-            "thresholdsStyle": {
-              "mode": "line"
-            }
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
           },
+          "noValue": "n/a",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
-          "unit": "s",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Alerts firing",
+      "description": "Atalla alerts firing now. The table below lists them.",
+      "gridPos": {
+        "x": 21,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count(ALERTS{alertname=~\"Atalla.*\", alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -607,323 +714,425 @@
               },
               {
                 "color": "orange",
-                "value": 0.5
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 3
               }
             ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
           }
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi"
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Synthetic transactions",
+      "description": "Worst result of probe_atalla.py across every auth host and HSM.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min(hsm_probe_up{probe=\"atalla\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 11,
-      "type": "timeseries",
-      "title": "Command round trip by command",
+      "type": "stat",
+      "title": "Oldest probe run",
+      "description": "Seconds since the stalest probe timer ran. Over 900 s fires AtallaSyntheticProbeStale.",
       "gridPos": {
-        "x": 12,
-        "y": 13,
-        "w": 12,
-        "h": 8
+        "x": 4,
+        "y": 5,
+        "w": 4,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "{{hsm}} {{command}}",
-          "refId": "A"
+          "expr": "max(time() - hsm_probe_last_run_timestamp_seconds{probe=\"atalla\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
           },
+          "noValue": "n/a",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "unit": "s"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 12,
-      "type": "timeseries",
-      "title": "Connect time (TCP + TLS)",
+      "type": "stat",
+      "title": "Echo round trip (worst)",
+      "description": "Slowest 00 echo in the last scrape. Over 500 ms for 5 minutes fires AtallaHostPortSlow.",
       "gridPos": {
-        "x": 0,
-        "y": 21,
-        "w": 12,
-        "h": 8
+        "x": 8,
+        "y": 5,
+        "w": 4,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "atalla_connect_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "{{hsm}}",
-          "refId": "A"
+          "expr": "max(atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\", command=\"00\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.2
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
           },
+          "noValue": "n/a",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "unit": "s"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 13,
-      "type": "timeseries",
-      "title": "Error replies (10m increase)",
+      "type": "stat",
+      "title": "Host port availability",
+      "description": "Share of scrapes in the selected time range where the echo answered, all units together.",
       "gridPos": {
         "x": 12,
-        "y": 21,
-        "w": 12,
-        "h": 8
+        "y": 5,
+        "w": 4,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "increase(atalla_command_errors_total{fleet=~\"$fleet\", hsm=~\"$hsm\"}[10m])",
-          "legendFormat": "{{hsm}} {{command}} err {{code}}",
-          "refId": "A"
+          "expr": "avg(avg_over_time(atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.99
+              },
+              {
+                "color": "green",
+                "value": 0.999
+              }
+            ]
           },
+          "noValue": "n/a",
           "color": {
-            "mode": "palette-classic"
-          }
+            "mode": "thresholds"
+          },
+          "unit": "percentunit",
+          "decimals": 2
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
       }
     },
     {
       "id": 14,
-      "type": "row",
-      "title": "Keys and certificates",
+      "type": "stat",
+      "title": "Error replies",
+      "description": "Error replies (<00#TTFF#>) to the exporter in the selected range: disabled commands or rejected keys.",
       "gridPos": {
-        "x": 0,
-        "y": 29,
-        "w": 24,
-        "h": 1
+        "x": 16,
+        "y": 5,
+        "w": 4,
+        "h": 4
       },
-      "collapsed": false,
-      "panels": []
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(increase(atalla_command_errors_total{fleet=~\"$fleet\", hsm=~\"$hsm\"}[$__range])) or vector(0)",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
     },
     {
       "id": 15,
-      "type": "timeseries",
-      "title": "MFK check matches ceremony record",
+      "type": "stat",
+      "title": "TLS days left (soonest)",
+      "description": "Days until the first host port certificate expires. Warning under 30, critical under 7.",
       "gridPos": {
-        "x": 0,
-        "y": 30,
-        "w": 8,
-        "h": 8
+        "x": 20,
+        "y": 5,
+        "w": 4,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "atalla_mfk_check_match{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "{{hsm}}",
-          "refId": "A"
+          "expr": "min(atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
-          },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "id": 16,
-      "type": "timeseries",
-      "title": "Stored test key opens (7E)",
-      "gridPos": {
-        "x": 8,
-        "y": 30,
-        "w": 8,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "{{hsm}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
-          },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "id": 17,
-      "type": "timeseries",
-      "title": "TLS certificate days left",
-      "gridPos": {
-        "x": 16,
-        "y": 30,
-        "w": 8,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
-          "legendFormat": "{{hsm}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never",
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          },
-          "color": {
-            "mode": "palette-classic"
-          },
-          "unit": "d",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -940,6 +1149,968 @@
                 "value": 30
               }
             ]
+          },
+          "noValue": "no TLS",
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "suffix: days",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Firing alerts",
+      "description": "Atalla alerts firing now, from Prometheus. Each one's description says what to do (docs/MONITORING.md).",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ALERTS{alertname=~\"Atalla.*\", alertstate=\"firing\"}",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 64
+          },
+          "noValue": ""
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "critical",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "warning",
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "alertstate": true,
+              "job": true,
+              "instance": true
+            },
+            "indexByName": {
+              "severity": 0,
+              "alertname": 1,
+              "fleet": 2,
+              "hsm": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "HSM status",
+      "description": "One row per unit: host port, MFK and pending MFK check digits (9A KEY), ceremony match, self test, stored key check, status port, echo time, availability over the selected range, TLS days, identity (9A ID). Every unit in a fleet should show the same MFK.",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, fleet) (atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, mfk) (label_replace(atalla_mfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"}, \"mfk\", \"$1\", \"check_digits\", \"(.*)\"))",
+          "legendFormat": "__auto",
+          "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (atalla_mfk_check_match{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "C",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, pending) (label_replace(atalla_pmfk_info{fleet=~\"$fleet\", hsm=~\"$hsm\"}, \"pending\", \"$1\", \"check_digits\", \"(.*)\")) or max by (hsm, pending) (label_replace(atalla_pmfk_loaded{fleet=~\"$fleet\", hsm=~\"$hsm\"} == 0, \"pending\", \"none\", \"\", \"\"))",
+          "legendFormat": "__auto",
+          "refId": "D",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (atalla_selftest_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "E",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "F",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (atalla_status_port_up{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "G",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\", command=\"00\"})",
+          "legendFormat": "__auto",
+          "refId": "H",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min by (hsm) (atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "I",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "avg by (hsm) (avg_over_time(atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "J",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, product, software, serial) (atalla_info{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "K",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 64
+          },
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Host port"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "UP",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "DOWN",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vs ceremony"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "MATCH",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "MISMATCH",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Self test"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "PASS",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "FAIL",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Key check"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "OK",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "FAIL",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status port"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "UP",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "DOWN",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Echo"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.2
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Availability"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.99
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.999
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TLS days"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "text": "no TLS",
+                        "color": "transparent",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "unit",
+                "value": "suffix: d"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 7
+                    },
+                    {
+                      "color": "green",
+                      "value": 30
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MFK"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pending MFK"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "hsm",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value #A": "Host port",
+              "Value #C": "vs ceremony",
+              "Value #E": "Self test",
+              "Value #F": "Key check",
+              "Value #G": "Status port",
+              "Value #H": "Echo",
+              "Value #I": "TLS days",
+              "Value #J": "Availability",
+              "mfk": "MFK",
+              "pending": "Pending MFK",
+              "hsm": "HSM",
+              "fleet": "Fleet",
+              "software": "Software",
+              "serial": "Serial",
+              "product": "Model"
+            }
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "HSM",
+                "Fleet",
+                "Host port",
+                "MFK",
+                "vs ceremony",
+                "Pending MFK",
+                "Self test",
+                "Key check",
+                "Status port",
+                "Echo",
+                "Availability",
+                "TLS days",
+                "Model",
+                "Software",
+                "Serial"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "HSM": 0,
+              "Fleet": 1,
+              "Host port": 2,
+              "MFK": 3,
+              "vs ceremony": 4,
+              "Pending MFK": 5,
+              "Self test": 6,
+              "Key check": 7,
+              "Status port": 8,
+              "Echo": 9,
+              "Availability": 10,
+              "TLS days": 11,
+              "Model": 12,
+              "Software": 13,
+              "Serial": 14
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Host port",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 19,
+      "type": "state-timeline",
+      "title": "Host port (00 echo)",
+      "description": "UP when the echo answered. A DOWN bar is a scrape where the host port refused, hung up or timed out.",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_up{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "state-timeline",
+      "title": "Status port",
+      "description": "TCP connect to the status port (7001 by default, config.prm).",
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_status_port_up{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Echo round trip (00)",
+      "description": "Round trip of the 00 echo per unit. The line at 500 ms is the AtallaHostPortSlow threshold.",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\", command=\"00\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
           }
         },
         "overrides": []
@@ -947,45 +2118,840 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "showLegend": true
         },
         "tooltip": {
-          "mode": "multi"
+          "mode": "multi",
+          "sort": "desc"
         }
       }
     },
     {
-      "id": 18,
-      "type": "row",
-      "title": "Synthetic transactions (probe_atalla.py from the auth hosts)",
-      "gridPos": {
-        "x": 0,
-        "y": 38,
-        "w": 24,
-        "h": 1
-      },
-      "collapsed": false,
-      "panels": []
-    },
-    {
-      "id": 19,
+      "id": 22,
       "type": "timeseries",
-      "title": "Probe result",
+      "title": "Round trip by command",
+      "description": "Slowest unit per command: 00, 9A ID, 9A KEY, 9A CRYPTO, 7E.",
       "gridPos": {
-        "x": 0,
-        "y": 39,
-        "w": 8,
+        "x": 12,
+        "y": 28,
+        "w": 12,
         "h": 8
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
+          },
+          "expr": "max by (command) (atalla_command_latency_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "{{command}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Connect time (TCP + TLS)",
+      "description": "Time to open the host port connection, including the TLS handshake when tls is on.",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_connect_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Error replies (10 m increase)",
+      "description": "Error replies by unit, command and error code. 08 in the mock is 'disabled by policy'; check the command reference for your software version.",
+      "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (hsm, command, code) (increase(atalla_command_errors_total{fleet=~\"$fleet\", hsm=~\"$hsm\"}[10m]))",
+          "legendFormat": "{{hsm}} {{command}} error {{code}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Scrape time per unit",
+      "description": "How long the exporter took for each unit, all commands included.",
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_scrape_duration_seconds{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "MFK, keys and certificates",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 27,
+      "type": "state-timeline",
+      "title": "MFK vs ceremony record",
+      "description": "MATCH when the MFK check digits equal expect_mfk_check. A MISMATCH bar is AtallaMfkMismatch.",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_mfk_check_match{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "MATCH",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "MISMATCH",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "type": "state-timeline",
+      "title": "Pending MFK",
+      "description": "LOADED while a pending MFK sits in the unit: between the SCA load and 9F. Over 24 h fires AtallaPendingMfkLingering.",
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_pmfk_loaded{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "none",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "LOADED",
+                  "color": "orange",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Distinct MFKs and pending MFKs per fleet",
+      "description": "Above 1 means the units of a fleet disagree: AtallaFleetMfkDiverged or AtallaFleetPendingMfkDiverged.",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla:fleet_distinct_mfk{fleet=~\"$fleet\"}",
+          "legendFormat": "{{fleet}} MFKs",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla:fleet_distinct_pmfk{fleet=~\"$fleet\"}",
+          "legendFormat": "{{fleet}} pending MFKs",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "type": "state-timeline",
+      "title": "Stored key check (7E)",
+      "description": "OK when the test AKB still opens with its recorded check digits. Only units with test_akb configured.",
+      "gridPos": {
+        "x": 8,
+        "y": 51,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "type": "state-timeline",
+      "title": "Self test (9A CRYPTO)",
+      "description": "Only units with collect_selftest: true.",
+      "gridPos": {
+        "x": 16,
+        "y": 51,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla_selftest_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"}",
+          "legendFormat": "{{hsm}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "PASS",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 32,
+      "type": "bargauge",
+      "title": "TLS certificate days left",
+      "description": "Host port server certificate, per unit. Units not on TLS are not listed.",
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min by (hsm) (atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "legendFormat": "{{hsm}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: days",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 7
+              },
+              {
+                "color": "green",
+                "value": 30
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 90
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 33,
+      "type": "state-timeline",
+      "title": "Software version",
+      "description": "One bar per unit and version (9A ID). Two versions in one fleet for over an hour fires AtallaSoftwareVersionDrift.",
+      "gridPos": {
+        "x": 8,
+        "y": 57,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, software) (atalla_info{fleet=~\"$fleet\", hsm=~\"$hsm\"}) * 0 + 1",
+          "legendFormat": "{{hsm}} {{software}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "running",
+                  "color": "blue",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Distinct software versions per fleet",
+      "description": "Should be 1 outside a rolling upgrade.",
+      "gridPos": {
+        "x": 16,
+        "y": 57,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "atalla:fleet_distinct_software{fleet=~\"$fleet\"}",
+          "legendFormat": "{{fleet}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 35,
+      "type": "row",
+      "title": "Synthetic transactions (probe_atalla.py on the auth hosts)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 36,
+      "type": "state-timeline",
+      "title": "Probe result",
+      "description": "OK when every step of the last probe run passed, per HSM and auth host.",
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
           },
           "expr": "hsm_probe_up{probe=\"atalla\", hsm=~\"$hsm\"}",
           "legendFormat": "{{hsm}} from {{instance}}",
@@ -994,50 +2960,184 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
-          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "FAIL",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
           }
         },
         "overrides": []
       },
       "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": false
         },
         "tooltip": {
-          "mode": "multi"
+          "mode": "single"
         }
       }
     },
     {
-      "id": 20,
-      "type": "timeseries",
-      "title": "Probe step duration",
+      "id": 37,
+      "type": "table",
+      "title": "Last run, step by step",
+      "description": "Result of each step in the latest run: connect, echo, mfk, selftest, key_check, generate, pin. Empty means the step was not configured or did not run because an earlier step failed.",
       "gridPos": {
-        "x": 8,
-        "y": 39,
-        "w": 16,
-        "h": 8
+        "x": 12,
+        "y": 64,
+        "w": 12,
+        "h": 6
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${datasource}"
       },
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${datasource}"
           },
-          "expr": "hsm_probe_step_seconds{probe=\"atalla\", hsm=~\"$hsm\", step!=\"total\"}",
-          "legendFormat": "{{hsm}} {{step}}",
+          "expr": "max by (hsm, step) (hsm_probe_step_ok{probe=\"atalla\", hsm=~\"$hsm\"})",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 64
+          },
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "OK",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "FAIL",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "step",
+            "rowField": "hsm",
+            "valueField": "Value"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "hsm\\step": "HSM"
+            },
+            "indexByName": {
+              "hsm\\step": 0,
+              "connect": 1,
+              "echo": 2,
+              "mfk": 3,
+              "selftest": 4,
+              "key_check": 5,
+              "generate": 6,
+              "pin": 7
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Probe time per HSM",
+      "description": "Total time of one probe run, worst auth host per HSM.",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm) (hsm_probe_step_seconds{probe=\"atalla\", hsm=~\"$hsm\", step=\"total\"})",
+          "legendFormat": "{{hsm}}",
           "refId": "A"
         }
       ],
@@ -1046,24 +3146,488 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
-            "fillOpacity": 5,
-            "showPoints": "never"
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
           },
           "color": {
             "mode": "palette-classic"
           },
-          "unit": "s"
+          "unit": "s",
+          "min": 0
         },
         "overrides": []
       },
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "showLegend": true
         },
         "tooltip": {
-          "mode": "multi"
+          "mode": "multi",
+          "sort": "desc"
         }
+      }
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Probe time by step",
+      "description": "Slowest HSM per step. A step that grows alone points at that operation (PIN translate, key generation) rather than the network.",
+      "gridPos": {
+        "x": 8,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (step) (hsm_probe_step_seconds{probe=\"atalla\", hsm=~\"$hsm\", step!=\"total\"})",
+          "legendFormat": "{{step}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 40,
+      "type": "bargauge",
+      "title": "Seconds since last probe run",
+      "description": "Age of the newest textfile per HSM and auth host. Over 900 s fires AtallaSyntheticProbeStale.",
+      "gridPos": {
+        "x": 16,
+        "y": 70,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (hsm, instance) (time() - hsm_probe_last_run_timestamp_seconds{probe=\"atalla\", hsm=~\"$hsm\"})",
+          "legendFormat": "{{hsm}} from {{instance}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1200
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "top",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 41,
+      "type": "row",
+      "title": "HSM audit log (syslog in Loki)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Logged events by type",
+      "description": "Syslog events per type from the HSMs (atalla) and the probes (atalla-probe). Master key and policy events also open a Jira audit task (AtallaMasterKeyEvent, AtallaSecurityPolicyChanged).",
+      "gridPos": {
+        "x": 0,
+        "y": 79,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "expr": "sum by (event) (count_over_time({job=\"hsm-syslog\", hsm=~\"$hsm\"}[$__auto]))",
+          "legendFormat": "{{event}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 43,
+      "type": "logs",
+      "title": "Master key and security policy events",
+      "description": "Every MFK load, promote and restore and every policy change. Each must match an approved change.",
+      "gridPos": {
+        "x": 10,
+        "y": 79,
+        "w": 14,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "{job=\"hsm-syslog\", hsm=~\"$hsm\", app=\"atalla\", event=~`mfk\\..*|policy\\.change`}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "dedupStrategy": "none"
+      }
+    },
+    {
+      "id": 44,
+      "type": "logs",
+      "title": "All HSM and probe log lines",
+      "description": "The raw stream. Filter by level or event with the labels in the log details.",
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "{job=\"hsm-syslog\", hsm=~\"$hsm\"}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "dedupStrategy": "none"
+      }
+    },
+    {
+      "id": 45,
+      "type": "row",
+      "title": "Exporter health",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 96,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 46,
+      "type": "state-timeline",
+      "title": "Exporter target",
+      "description": "Prometheus scraping atalla-exporter. DOWN means no Atalla metric is current (AtallaExporterTargetDown).",
+      "gridPos": {
+        "x": 0,
+        "y": 97,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "up{job=\"atalla-exporter\"}",
+          "legendFormat": "{{instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 0
+                },
+                "0": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Scrape errors (10 m increase)",
+      "description": "Transport failures by unit and step (connect, echo, ...), as opposed to error replies.",
+      "gridPos": {
+        "x": 8,
+        "y": 97,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (hsm, step) (increase(atalla_scrape_errors_total{fleet=~\"$fleet\", hsm=~\"$hsm\"}[10m]))",
+          "legendFormat": "{{hsm}} {{step}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 48,
+      "type": "stat",
+      "title": "Exporter version",
+      "description": "Version of each running atalla-exporter.",
+      "gridPos": {
+        "x": 16,
+        "y": 97,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count by (version) (atalla_exporter_build_info)",
+          "legendFormat": "atalla-exporter {{version}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "n/a",
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "center",
+        "wideLayout": true
       }
     }
   ]

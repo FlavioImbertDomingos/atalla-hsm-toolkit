@@ -1,0 +1,151 @@
+# The compose demo's Alertmanager: identical to alertmanager.yml except the `global` block, which points
+# PagerDuty and Jira at mock-receivers. The Slack and dead man's switch URLs come from demo-secrets/.
+# tests/test_alerting.py fails if this file and alertmanager.yml differ anywhere else.
+
+global:
+  resolve_timeout: 5m
+  pagerduty_url: http://mock-receivers:9099/pagerduty/v2/enqueue
+  jira_api_url: http://mock-receivers:9099/jira/rest/api/2
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: slack-hsm-alerts
+  group_by: ["alertname", "fleet", "hsm"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['alertname = "Watchdog"']
+      receiver: deadman-switch
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+
+    - matchers: ['severity = "critical"']
+      receiver: pagerduty-hsm
+      continue: true
+
+    - matchers: ['alertname =~ "AtallaMfkMismatch|AtallaFleetMfkDiverged|AtallaFleetPendingMfkDiverged|AtallaStoredKeyCheckFailed|AtallaMasterKeyEvent"']
+      receiver: slack-key-custodians
+      group_wait: 0s
+      repeat_interval: 30m
+      continue: true
+
+    # Audit events from the HSM log: a ticket that stays open until someone links the approved change.
+    - matchers: ['alertname =~ "AtallaMasterKeyEvent|AtallaSecurityPolicyChanged"']
+      receiver: jira-hsm-audit
+      repeat_interval: 8760h
+      continue: true
+
+    - matchers: ['severity =~ "critical|warning"', 'alertname !~ "AtallaMasterKeyEvent|AtallaSecurityPolicyChanged"']
+      receiver: jira-hsm
+      repeat_interval: 24h
+      continue: true
+
+    - matchers: ['severity =~ ".+"']
+      receiver: slack-hsm-alerts
+
+receivers:
+  - name: pagerduty-hsm
+    pagerduty_configs:
+      - routing_key_file: /etc/alertmanager/secrets/pagerduty_routing_key
+        send_resolved: true
+        severity: '{{ if eq .CommonLabels.severity "critical" }}critical{{ else }}warning{{ end }}'
+        description: '{{ template "atalla.pagerduty.description" . }}'
+        class: '{{ .CommonLabels.alertname }}'
+        component: '{{ .CommonLabels.hsm }}'
+        group: '{{ .CommonLabels.fleet }}'
+        details:
+          fleet: '{{ .CommonLabels.fleet }}'
+          hsm: '{{ .CommonLabels.hsm }}'
+          firing: '{{ .Alerts.Firing | len }}'
+          description: '{{ (index .Alerts 0).Annotations.description }}'
+        links:
+          - href: '{{ template "atalla.grafana_url" . }}'
+            text: Atalla dashboard
+
+  - name: slack-hsm-alerts
+    slack_configs:
+      - api_url_file: /etc/alertmanager/secrets/slack_hsm_alerts_url
+        channel: '#hsm-alerts'
+        send_resolved: true
+        title: '{{ template "atalla.title" . }}'
+        text: '{{ template "atalla.slack.text" . }}'
+        color: '{{ template "atalla.slack.color" . }}'
+
+  - name: slack-key-custodians
+    slack_configs:
+      - api_url_file: /etc/alertmanager/secrets/slack_key_custodians_url
+        channel: '#hsm-key-custodians'
+        send_resolved: true
+        title: '{{ template "atalla.title" . }}'
+        text: '{{ template "atalla.slack.text" . }}'
+        color: '{{ template "atalla.slack.color" . }}'
+
+  - name: jira-hsm
+    jira_configs:
+      - project: HSM
+        issue_type: Incident
+        api_type: auto
+        send_resolved: true
+        summary:
+          template: '{{ template "atalla.jira.summary" . }}'
+        description:
+          template: '{{ template "atalla.jira.description" . }}'
+          enable_update: true
+        priority: '{{ template "atalla.jira.priority" . }}'
+        labels:
+          - atalla
+          - hsm-monitoring
+          - '{{ .CommonLabels.alertname }}'
+          - 'severity-{{ .CommonLabels.severity }}'
+          - 'fleet-{{ .CommonLabels.fleet }}'
+        resolve_transition: Resolve
+        reopen_transition: Reopen
+        reopen_duration: 24h
+        wont_fix_resolution: "Won't Fix"
+        http_config:
+          basic_auth:
+            username: svc-alertmanager@example.com
+            password_file: /etc/alertmanager/secrets/jira_api_token
+
+  - name: jira-hsm-audit
+    jira_configs:
+      - project: HSM
+        issue_type: Task
+        api_type: auto
+        send_resolved: false        # closed by a person, after the change ticket is linked
+        summary:
+          template: '[AUDIT] {{ .CommonLabels.alertname }} on {{ template "atalla.where" . }}'
+        description:
+          template: '{{ template "atalla.jira.audit_description" . }}'
+          enable_update: false
+        priority: Medium
+        labels:
+          - atalla
+          - hsm-audit
+          - '{{ .CommonLabels.alertname }}'
+        http_config:
+          basic_auth:
+            username: svc-alertmanager@example.com
+            password_file: /etc/alertmanager/secrets/jira_api_token
+
+  - name: deadman-switch
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/deadman_url
+        send_resolved: false
+
+inhibit_rules:
+  # A dead host port explains every other symptom on that HSM.
+  - source_matchers: ['alertname = "AtallaHostPortDown"']
+    target_matchers: ['alertname =~ "AtallaHostPortSlow|AtallaCommandErrors|AtallaSyntheticTransactionFailing|AtallaStatusPortDown"']
+    equal: ["hsm"]
+  # A wrong MFK explains a failing stored-key check, a failing probe and rejected keys.
+  - source_matchers: ['alertname = "AtallaMfkMismatch"']
+    target_matchers: ['alertname =~ "AtallaStoredKeyCheckFailed|AtallaSyntheticTransactionFailing|AtallaCommandErrors|AtallaRejectedKeysBurst"']
+    equal: ["hsm"]
+  - source_matchers: ['alertname = "AtallaTlsCertificateExpiringCritical"']
+    target_matchers: ['alertname = "AtallaTlsCertificateExpiringSoon"']
+    equal: ["hsm", "subject"]

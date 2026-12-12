@@ -160,3 +160,35 @@ def test_provision_refuses_wrong_mfk(atalla, tmp_path):
     state = tmp_path / "s.json"
     rc, out = run(m, "--provision", "--state-file", str(state), "--expect-mfk-check", MFK_CD)
     assert rc == 1 and "refusing" in out["error"] and not state.exists()
+
+
+def test_syslog_one_rfc5424_message_per_run(atalla):
+    import socket
+    import threading
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    got = []
+
+    def accept():
+        c, _ = srv.accept()
+        got.append(c.recv(65536).decode())
+        c.close()
+
+    t = threading.Thread(target=accept)
+    t.start()
+    m = atalla()
+    m.scenario("wrong-mfk")
+    rc, _ = run(
+        m, "--name", "dal-hsm-01", "--expect-mfk-check", MFK_CD, "--syslog", f"127.0.0.1:{srv.getsockname()[1]}"
+    )
+    t.join(5)
+    assert rc == 1
+    length, msg = got[0].split(" ", 1)
+    assert int(length) == len(msg.encode())
+    assert (
+        msg.startswith("<131>1 ")
+        and ' atalla-probe - PROBE [probe@32473 event="probe.fail" hsm="dal-hsm-01" ok="0" failed="mfk"]' in msg
+    )
+    assert json.loads(msg.split("] ", 1)[1])["mfk_check_match"] is False

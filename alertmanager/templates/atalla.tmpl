@@ -1,0 +1,73 @@
+{{/*
+  Message templates for Atalla alerts: Slack, PagerDuty and Jira.
+  Change atalla.grafana_url and atalla.repo_url to your own addresses.
+*/}}
+
+{{ define "atalla.grafana_url" }}https://grafana.example.com/d/atalla-hsm/atalla-payment-hsms{{ end }}
+{{ define "atalla.repo_url" }}https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/blob/main/docs{{ end }}
+
+{{ define "atalla.where" -}}
+{{ if .CommonLabels.hsm }}{{ .CommonLabels.hsm }}{{ else if .CommonLabels.fleet }}fleet {{ .CommonLabels.fleet }}{{ else }}monitoring{{ end }}
+{{- end }}
+
+{{ define "atalla.title" -}}
+[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }} on {{ template "atalla.where" . }}
+{{- end }}
+
+{{/* ---------------------------------------------------------------- Slack */}}
+{{ define "atalla.slack.text" -}}
+{{ range .Alerts -}}
+*{{ .Annotations.summary }}*
+{{ .Annotations.description }}
+_severity_ `{{ .Labels.severity }}`{{ if .Labels.fleet }}  _fleet_ `{{ .Labels.fleet }}`{{ end }}{{ if .Labels.hsm }}  _hsm_ `{{ .Labels.hsm }}`{{ end }}  _since_ {{ .StartsAt.Format "2006-01-02 15:04 MST" }}
+{{ end -}}
+<{{ template "atalla.grafana_url" . }}|Dashboard>  |  <{{ template "atalla.repo_url" . }}/MONITORING.md|What to do>
+{{- end }}
+
+{{ define "atalla.slack.color" }}{{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ end }}
+
+{{/* ---------------------------------------------------------------- PagerDuty */}}
+{{ define "atalla.pagerduty.description" }}{{ template "atalla.title" . }}: {{ (index .Alerts 0).Annotations.summary }}{{ end }}
+
+{{/* ---------------------------------------------------------------- Jira */}}
+{{ define "atalla.jira.summary" -}}
+[{{ .CommonLabels.severity | toUpper }}] {{ .CommonLabels.alertname }} on {{ template "atalla.where" . }}
+{{- end }}
+
+{{ define "atalla.jira.priority" }}{{ if eq .CommonLabels.severity "critical" }}High{{ else }}Medium{{ end }}{{ end }}
+
+{{ define "atalla.jira.description" -}}
+Opened by Alertmanager when the alert fired. It is resolved automatically when the alert clears, and reopened if
+the same alert fires again within 24 hours. Add the investigation and the root cause as comments: the ticket is
+the audit record for this event.
+
+{{ range .Alerts -}}
+h3. {{ .Annotations.summary }}
+{{ .Annotations.description }}
+
+||Label||Value||
+{{ range .Labels.SortedPairs }}|{{ .Name }}|{{ .Value }}|
+{{ end }}
+Started: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}{{ if eq .Status "resolved" }}, resolved: {{ .EndsAt.Format "2006-01-02 15:04:05 MST" }}{{ end }}
+{{ end }}
+Dashboard: {{ template "atalla.grafana_url" . }}
+What to do: {{ template "atalla.repo_url" . }}/MONITORING.md
+{{- end }}
+
+{{ define "atalla.jira.audit_description" -}}
+The HSM logged a master key or security policy event. Every one of these must match an approved change.
+
+1. Link the change ticket that approved it (MFK load, promote, restore, or a policy change by the security
+   administrators).
+2. If there is no approved change, raise a security incident and do not close this task.
+3. Close the task once the change is linked.
+
+{{ range .Alerts -}}
+h3. {{ .Annotations.summary }}
+{{ .Annotations.description }}
+Logged: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+{{ range .Labels.SortedPairs }}* {{ .Name }}: {{ .Value }}
+{{ end }}
+{{ end -}}
+HSM audit log in Grafana: {{ template "atalla.grafana_url" . }}
+{{- end }}

@@ -6,6 +6,7 @@ atalla_probe_python: /usr/bin/python3
 atalla_probe_interval: 2min          # systemd OnUnitActiveSec
 atalla_probe_install_timers: true    # false on hosts without systemd (containers, CI)
 atalla_probe_fail_play: true         # fail the play when any probe fails its first run
+atalla_probe_syslog: ""              # host:port of the syslog collector (TCP, RFC 5424), e.g. syslog.example.com:6514
 
 # One entry per HSM this host talks to. The probe must run where the application runs,
 # or it is not testing the application's network path and TLS identity.

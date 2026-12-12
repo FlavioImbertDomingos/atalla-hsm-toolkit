@@ -49,6 +49,17 @@ Environment
   MOCK_SOFTWARE      software version reported by 9A ID (default 1.40)
   MOCK_SCENARIO      healthy | wrong-mfk | pmfk-loaded | cmd-disabled | crypto-fail | slow | down
   MOCK_TLS_CERT, MOCK_TLS_KEY   wrap the host port in TLS (both PEM paths)
+  MOCK_NAME          hostname used in syslog messages (default: MOCK_SERIAL)
+  MOCK_SYSLOG        host:port of a syslog receiver (TCP, RFC 5424, octet counting). When set, the mock
+                     sends an audit event for security-relevant activity: master key changes, translated
+                     keys, rejected keys and commands, self test failures, configuration restores, policy
+                     changes. The message layout is this mock's (SD-ID atalla@32473, 32473 being the IANA
+                     number reserved for documentation); check what your units or 360 HSM Monitoring send.
+
+Syslog events (MSGID / event)
+  MFK      mfk.pending_loaded  mfk.promote  mfk.restore        KEY   key.translate
+  CMD      command.error (code, command)                        SELF  selftest.fail
+  POLICY   policy.change (commands disabled or enabled)
 
 Control (HTTP on MOCK_CONTROL_PORT)
   POST /mock/scenario/<name>    switch scenario        GET /mock/state     current state as JSON
@@ -133,6 +144,60 @@ def pin_block_fmt0(pin: str, pan12: str) -> bytes:
     return bytes(x ^ y for x, y in zip(p, a, strict=True))
 
 
+# ------------------------------------------------------------------------- syslog audit events
+import queue  # noqa: E402
+import socket  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+
+_SYSLOG_Q: queue.Queue = queue.Queue(maxsize=10000)
+SEVERITY = {"err": 3, "warning": 4, "notice": 5, "info": 6}
+
+
+def _sd_escape(v) -> str:
+    return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("]", "\\]")
+
+
+def audit(msgid: str, event: str, message: str, severity: str = "notice", **params) -> None:
+    """Queue one RFC 5424 message: <PRI>1 TIMESTAMP HOST atalla - MSGID [atalla@32473 ...] MSG"""
+    if not os.environ.get("MOCK_SYSLOG"):
+        return
+    pri = 16 * 8 + SEVERITY[severity]  # facility local0
+    ts = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    host = os.environ.get("MOCK_NAME") or STATE.serial
+    sd = " ".join(f'{k}="{_sd_escape(v)}"' for k, v in {"event": event, "serial": STATE.serial, **params}.items())
+    line = f"<{pri}>1 {ts} {host} atalla - {msgid} [atalla@32473 {sd}] {message}"
+    try:
+        _SYSLOG_Q.put_nowait(line)
+    except queue.Full:
+        pass
+
+
+def _syslog_sender():
+    target = os.environ.get("MOCK_SYSLOG")
+    if not target:
+        return
+    host, port = target.rsplit(":", 1)
+    sock, last = None, 0.0
+    while True:
+        line = _SYSLOG_Q.get()
+        frame = f"{len(line.encode())} {line}".encode()
+        # Collectors close idle connections (Alloy after 120 s). A write to a socket the peer already closed
+        # still succeeds locally and the message is lost, so reconnect after any idle gap.
+        if sock is not None and time.time() - last > 30:
+            sock.close()
+            sock = None
+        for _ in range(3):
+            try:
+                if sock is None:
+                    sock = socket.create_connection((host, int(port)), timeout=5)
+                sock.sendall(frame)
+                last = time.time()
+                break
+            except OSError:
+                sock = None
+                time.sleep(1)
+
+
 # ------------------------------------------------------------------------- state
 class State:
     def __init__(self):
@@ -171,8 +236,17 @@ class State:
 STATE = State()
 
 
-def err(etype: str, field: int = 0) -> str:
-    return f"<00#{etype}{field:02d}#>"
+def err(etype: str, field: int = 0, cmd: str = "") -> str:
+    code = f"{etype}{field:02d}"
+    if cmd and etype in ("03", "08", "06", "07"):  # the ones a security team wants to see
+        meaning = {
+            "03": "key rejected (AKB MAC failed or wrong MFK)",
+            "08": "command disabled by security policy",
+            "06": "no pending MFK",
+            "07": "check digits do not match",
+        }[etype]
+        audit("CMD", "command.error", f"command {cmd} refused: {meaning}", "warning", command=cmd, code=code)
+    return f"<00#{code}#>"
 
 
 def response_code(cmd: str) -> str:
@@ -194,7 +268,7 @@ def answer(line: str) -> str:
     with s.lock:
         s.commands += 1
         if s.scenario == "cmd-disabled" and cmd in DISABLED_IN_SCENARIO:
-            return err("08")
+            return err("08", cmd=cmd)
         mfk, pmfk = s.effective_mfk(), s.effective_pmfk()
 
         if cmd == "00":
@@ -207,6 +281,8 @@ def answer(line: str) -> str:
             if sub == "KEY":
                 return f"<{rsp}#KEY#{check_digits(mfk)}#{check_digits(pmfk) if pmfk else ''}#>"
             if sub == "CRYPTO":
+                if s.scenario == "crypto-fail":
+                    audit("SELF", "selftest.fail", "cryptographic self test failed", "err")
                 return f"<{rsp}#CRYPTO#{'FAIL' if s.scenario == 'crypto-fail' else 'PASS'}#>"
             return err("02", 1)
 
@@ -224,7 +300,7 @@ def answer(line: str) -> str:
             try:
                 _, key = unwrap(mfk, args[0])
             except AkbError:
-                return err("03", 1)
+                return err("03", 1, cmd)
             return f"<{rsp}#{check_digits(key)}#>"
 
         if cmd == "31":
@@ -250,22 +326,39 @@ def answer(line: str) -> str:
 
         if cmd == "9E":
             if pmfk is None:
-                return err("06")
+                return err("06", cmd=cmd)
             if not args:
                 return err("02", 1)
             try:
                 header, key = unwrap(mfk, args[0])
             except AkbError:
-                return err("03", 1)
+                return err("03", 1, cmd)
+            audit(
+                "KEY",
+                "key.translate",
+                f"key {header} translated from MFK {check_digits(mfk)} to pending MFK {check_digits(pmfk)}",
+                "info",
+                header=header,
+                kcv=check_digits(key),
+                pmfk=check_digits(pmfk),
+            )
             return f"<{rsp}#{wrap(pmfk, header, key)}#{check_digits(key)}#>"
 
         if cmd == "9F":
             if pmfk is None:
-                return err("06")
+                return err("06", cmd=cmd)
             want = (args[0] if args else "").upper()
             have = check_digits(pmfk)
             if len(want) < 4 or not have.startswith(want[:6]):
-                return err("07", 1)
+                return err("07", 1, cmd)
+            audit(
+                "MFK",
+                "mfk.promote",
+                f"pending MFK {have} promoted to current MFK, replacing {check_digits(mfk)}",
+                "warning",
+                old_mfk=check_digits(mfk),
+                new_mfk=have,
+            )
             s.mfk, s.pmfk = pmfk, None
             if s.scenario == "pmfk-loaded":
                 s.scenario = "healthy"
@@ -352,13 +445,44 @@ class Control(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "pending MFK must be 48 hex characters"})
             with STATE.lock:
                 STATE.pmfk = key
+            audit(
+                "MFK",
+                "mfk.pending_loaded",
+                f"pending MFK {check_digits(key)} loaded from the SCA",
+                "warning",
+                pmfk=check_digits(key),
+            )
             return self._send(200, STATE.as_dict())
         if self.path.startswith("/mock/scenario/"):
             name = self.path.rsplit("/", 1)[1]
             if name not in SCENARIOS:
                 return self._send(400, {"error": f"unknown scenario {name}", "scenarios": list(SCENARIOS)})
             with STATE.lock:
-                STATE.scenario = name
+                before, STATE.scenario = STATE.scenario, name
+            if name == "wrong-mfk":
+                audit(
+                    "MFK",
+                    "mfk.restore",
+                    f"configuration restored from Backup Operator cards, MFK now {check_digits(STATE.effective_mfk())}",
+                    "warning",
+                    mfk=check_digits(STATE.effective_mfk()),
+                )
+            if name == "cmd-disabled":
+                audit(
+                    "POLICY",
+                    "policy.change",
+                    "security policy changed: commands 10, 7E, 31 disabled",
+                    "warning",
+                    disabled="10,7E,31",
+                )
+            if before == "cmd-disabled" and name != "cmd-disabled":
+                audit(
+                    "POLICY",
+                    "policy.change",
+                    "security policy changed: commands 10, 7E, 31 enabled",
+                    "notice",
+                    enabled="10,7E,31",
+                )
             return self._send(200, STATE.as_dict())
         self._send(404, {"error": "not found"})
 
@@ -381,6 +505,7 @@ def serve():
     status_port = int(os.environ.get("MOCK_STATUS_PORT", "7001"))
     control_port = int(os.environ.get("MOCK_CONTROL_PORT", "7080"))
     tls = tls_context()
+    threading.Thread(target=_syslog_sender, daemon=True).start()
     host = HostServer(("0.0.0.0", port), HostHandler, tls)  # noqa: S104
     threading.Thread(target=host.serve_forever, daemon=True).start()
     if status_port:

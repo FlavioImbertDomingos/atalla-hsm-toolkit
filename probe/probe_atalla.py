@@ -321,6 +321,26 @@ def write_prom(path: str, result: dict) -> None:
     os.replace(tmp, path)
 
 
+def send_syslog(target: str, result: dict) -> None:
+    """One RFC 5424 message per run over TCP (octet counting), for the central log store or the SIEM."""
+    from datetime import UTC, datetime
+
+    failed = ",".join(k for k, v in result.get("steps", {}).items() if v != "ok")
+    pri = 16 * 8 + (6 if result.get("ok") else 3)  # local0.info or local0.err
+    ts = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    sd = (
+        f'[probe@32473 event="probe.{"ok" if result.get("ok") else "fail"}" hsm="{result.get("name", "")}" '
+        f'ok="{1 if result.get("ok") else 0}" failed="{failed}"]'
+    )
+    line = f"<{pri}>1 {ts} {socket.gethostname()} atalla-probe - PROBE {sd} {json.dumps(result, separators=(',', ':'))}"
+    host, port = target.rsplit(":", 1)
+    try:
+        with socket.create_connection((host, int(port)), timeout=3) as s:
+            s.sendall(f"{len(line.encode())} {line}".encode())
+    except OSError as exc:
+        print(f"probe_atalla: syslog to {target} failed: {exc}", file=sys.stderr)
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", required=True)
@@ -339,6 +359,11 @@ def parse_args(argv=None):
     ap.add_argument("--key-header", default="1DUNE000", help="AKB header for generated test keys")
     ap.add_argument("--pin-key-header", default="1PUNE000", help="AKB header for the test PIN keys")
     ap.add_argument("--prom-textfile", help="write Prometheus metrics here (node_exporter textfile dir)")
+    ap.add_argument(
+        "--syslog",
+        default=os.environ.get("ATALLA_PROBE_SYSLOG"),
+        help="host:port of a syslog receiver (TCP, RFC 5424); also $ATALLA_PROBE_SYSLOG",
+    )
     ap.add_argument("--tls", action="store_true")
     ap.add_argument("--cafile")
     ap.add_argument("--cert")
@@ -365,6 +390,8 @@ def main(argv=None):
         rc, result = run(args)
         if args.prom_textfile:
             write_prom(args.prom_textfile, result)
+        if args.syslog:
+            send_syslog(args.syslog, result)
     print(json.dumps(result, separators=(",", ":")))
     sys.exit(rc)
 

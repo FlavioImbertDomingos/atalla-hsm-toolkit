@@ -1,0 +1,48 @@
+<!--
+  Wazuh decoders for Atalla audit syslog and probe_atalla.py results, in the layout this repo's mock and
+  probe send (RFC 5424, structured data atalla@32473 / probe@32473). Copy to /var/ossec/etc/decoders/ on the
+  Wazuh manager, restart it, and check with /var/ossec/bin/wazuh-logtest. Adjust the patterns to what your
+  units or Utimaco 360 HSM Monitoring actually send.
+
+  Example line:
+  <132>1 2026-12-11T21:15:26.273Z phx-hsm-01 atalla - MFK [atalla@32473 event="mfk.promote" serial="AT1K-000121" old_mfk="08D7B4" new_mfk="422A26"] pending MFK 422A26 promoted to current MFK, replacing 08D7B4
+-->
+<decoder name="atalla">
+  <prematch type="pcre2">\satalla(?:-probe)?\s-\s(?:MFK|KEY|CMD|SELF|POLICY|PROBE)\s\[</prematch>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">(\S+)\s(atalla(?:-probe)?)\s-\s(\w+)\s\[\w+@32473\sevent="([^"]+)"</regex>
+  <order>atalla.host, atalla.app, atalla.msgid, atalla.event</order>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">\sserial="([^"]*)"</regex>
+  <order>atalla.serial</order>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">\shsm="([^"]*)"</regex>
+  <order>atalla.hsm</order>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">\scommand="([^"]*)"\scode="([^"]*)"</regex>
+  <order>atalla.command, atalla.code</order>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">\sold_mfk="([^"]*)"\snew_mfk="([^"]*)"</regex>
+  <order>atalla.old_mfk, atalla.new_mfk</order>
+</decoder>
+
+<decoder name="atalla-event">
+  <parent>atalla</parent>
+  <regex type="pcre2">\]\s(.+)$</regex>
+  <order>atalla.message</order>
+</decoder>

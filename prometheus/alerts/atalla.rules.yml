@@ -25,6 +25,17 @@ groups:
       - record: atalla:fleet_distinct_software
         expr: count by (fleet) (count by (fleet, software) (atalla_info{fleet!=""}))
 
+  - name: atalla-meta
+    rules:
+      # Always firing. Alertmanager sends it to a dead man's switch every minute; when it stops arriving,
+      # the switch pages, because Prometheus, Alertmanager or the path between them is down.
+      - alert: Watchdog
+        expr: vector(1)
+        labels: {severity: none}
+        annotations:
+          summary: "Alerting pipeline heartbeat"
+          description: "This alert always fires. If the dead man's switch stops receiving it, alerting is broken."
+
   - name: atalla-availability
     rules:
       - alert: AtallaExporterTargetDown

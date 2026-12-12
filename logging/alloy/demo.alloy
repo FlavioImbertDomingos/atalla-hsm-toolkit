@@ -1,0 +1,73 @@
+// The compose demo's Alloy: config.alloy with a plain TCP listener on 1514 and Loki at http://loki:3100.
+// Production uses config.alloy (TLS on 6514).
+//
+// Sources
+//   Atalla units, or Utimaco 360 HSM Monitoring, sending syslog (RFC 5424 over TLS, RFC 5425)
+//   probe_atalla.py --syslog on every auth host (one message per synthetic transaction)
+//
+// Run two collectors behind one DNS name or VIP; every source sends to the name. Give a copy of the same
+// stream to the SIEM (send to both from the source, or put an rsyslog/syslog-ng relay in front): the SIEM is
+// the security system of record, Loki is where engineers search next to the metrics.
+
+logging {
+	level  = "info"
+	format = "logfmt"
+}
+
+loki.source.syslog "hsm" {
+	listener {
+		address                = "0.0.0.0:1514"
+		protocol               = "tcp"
+		use_incoming_timestamp = true
+		labels                 = {job = "hsm-syslog"}
+		label_structured_data  = true
+	}
+	relabel_rules = loki.relabel.hsm.rules
+	forward_to    = [loki.write.default.receiver]
+}
+
+// Labels kept small and bounded: hsm, host, app, level, event. Everything else stays in the line.
+loki.relabel "hsm" {
+	forward_to = []
+
+	rule {
+		source_labels = ["__syslog_message_hostname"]
+		target_label  = "host"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_app_name"]
+		target_label  = "app"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_severity"]
+		target_label  = "level"
+	}
+	// the HSM is the sending host for HSM messages, and a structured-data field for probe messages
+	rule {
+		source_labels = ["__syslog_message_app_name", "__syslog_message_hostname"]
+		regex         = "atalla;(.+)"
+		target_label  = "hsm"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_sd_probe_32473_hsm"]
+		regex         = "(.+)"
+		target_label  = "hsm"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_sd_atalla_32473_event", "__syslog_message_sd_probe_32473_event"]
+		separator     = ""
+		regex         = "(.+)"
+		target_label  = "event"
+	}
+}
+
+loki.write "default" {
+	endpoint {
+		url = sys.env("LOKI_PUSH_URL")
+	}
+	external_labels = {collector = "demo-collector"}
+}

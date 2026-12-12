@@ -1,0 +1,62 @@
+<!--
+  Wazuh rules for Atalla audit syslog. Copy to /var/ossec/etc/rules/ on the Wazuh manager next to
+  atalla_decoders.xml. Rule IDs 100700-100799 are reserved here for Atalla; change them if they collide
+  with your local rules. Group names tie each rule to the PCI DSS v4.0 requirement it supports.
+-->
+<group name="atalla,hsm,">
+
+  <rule id="100700" level="3">
+    <decoded_as>atalla</decoded_as>
+    <description>Atalla: $(atalla.event) on $(atalla.host)</description>
+  </rule>
+
+  <rule id="100710" level="12">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^mfk\.(promote|restore)$</field>
+    <description>Atalla: master key changed on $(atalla.host) ($(atalla.event)); must match an approved change</description>
+    <group>pci_dss_3.6.1,pci_dss_10.2.1,key_management,</group>
+  </rule>
+
+  <rule id="100711" level="10">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^mfk\.pending_loaded$</field>
+    <description>Atalla: pending master key loaded on $(atalla.host)</description>
+    <group>pci_dss_3.6.1,pci_dss_10.2.1,key_management,</group>
+  </rule>
+
+  <rule id="100712" level="10">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^policy\.change$</field>
+    <description>Atalla: security policy changed on $(atalla.host): $(atalla.message)</description>
+    <group>pci_dss_10.2.1,configuration_change,</group>
+  </rule>
+
+  <rule id="100713" level="5">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^command\.error$</field>
+    <description>Atalla: command $(atalla.command) refused on $(atalla.host) (error $(atalla.code))</description>
+  </rule>
+
+  <!-- many rejected keys from one unit in five minutes -->
+  <rule id="100714" level="10" frequency="6" timeframe="300">
+    <if_matched_sid>100713</if_matched_sid>
+    <same_field>atalla.host</same_field>
+    <description>Atalla: repeated rejected keys or commands on $(atalla.host)</description>
+    <group>pci_dss_10.2.1,</group>
+  </rule>
+
+  <rule id="100715" level="13">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^selftest\.fail$</field>
+    <description>Atalla: cryptographic self test failed on $(atalla.host)</description>
+    <group>pci_dss_10.7.2,</group>
+  </rule>
+
+  <rule id="100716" level="7">
+    <if_sid>100700</if_sid>
+    <field name="atalla.event" type="pcre2">^probe\.fail$</field>
+    <description>Atalla: synthetic transaction to $(atalla.hsm) failed from $(atalla.host)</description>
+    <group>pci_dss_10.7.2,</group>
+  </rule>
+
+</group>

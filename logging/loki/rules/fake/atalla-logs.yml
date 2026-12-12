@@ -1,0 +1,46 @@
+# Alert rules on the HSM syslog stream, evaluated by the Loki ruler and sent to the same Alertmanager.
+# The `event` label comes from the structured data of each message (logging/alloy/config.alloy).
+groups:
+  - name: atalla-audit-log
+    interval: 30s
+    rules:
+      # Every master key event is an audit item: it must match an approved change. Alertmanager sends these
+      # to a Jira audit ticket that stays open until someone links the change (alertmanager.yml, jira-hsm-audit).
+      - alert: AtallaMasterKeyEvent
+        expr: |
+          sum by (hsm, event) (
+            count_over_time({job="hsm-syslog", app="atalla", event=~"mfk\\.(pending_loaded|promote|restore)"}[5m])
+          ) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Master key event on {{ $labels.hsm }}: {{ $labels.event }}"
+          description: "{{ $labels.hsm }} logged {{ $labels.event }}. Link the approved change ticket. With no approved change, treat it as a security incident: an MFK load, promote or restore changes which keys the unit accepts."
+
+      - alert: AtallaSecurityPolicyChanged
+        expr: |
+          sum by (hsm) (count_over_time({job="hsm-syslog", app="atalla", event="policy.change"}[5m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Security policy changed on {{ $labels.hsm }}"
+          description: "The security administrators changed which host commands are enabled on {{ $labels.hsm }}. Link the approved change; applications may start getting error replies."
+
+      # Many rejected keys in a short time: a key database out of step with the MFK, a replay of old AKBs,
+      # or someone probing the host port.
+      - alert: AtallaRejectedKeysBurst
+        expr: |
+          sum by (hsm) (
+            count_over_time({job="hsm-syslog", app="atalla", event="command.error"} |= "key rejected" [5m])
+          ) > 5
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.hsm }} rejected {{ $value }} keys in 5 minutes"
+          description: "Commands on {{ $labels.hsm }} keep failing with a MAC error or wrong MFK. Compare the key database with the MFK the unit holds (key_inventory_check), and check who is sending them."
+
+      - alert: AtallaSelfTestFailureLogged
+        expr: |
+          sum by (hsm) (count_over_time({job="hsm-syslog", app="atalla", event="selftest.fail"}[5m])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.hsm }} logged a failed cryptographic self test"
+          description: "Remove {{ $labels.hsm }} from service and open a case with Utimaco support."

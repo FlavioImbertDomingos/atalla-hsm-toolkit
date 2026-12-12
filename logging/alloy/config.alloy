@@ -1,0 +1,86 @@
+// Grafana Alloy on the syslog collectors: receives HSM and probe syslog over TLS and ships it to Loki.
+//
+// Sources
+//   Atalla units, or Utimaco 360 HSM Monitoring, sending syslog (RFC 5424 over TLS, RFC 5425)
+//   probe_atalla.py --syslog on every auth host (one message per synthetic transaction)
+//
+// Run two collectors behind one DNS name or VIP; every source sends to the name. Give a copy of the same
+// stream to the SIEM (send to both from the source, or put an rsyslog/syslog-ng relay in front): the SIEM is
+// the security system of record, Loki is where engineers search next to the metrics.
+
+logging {
+	level  = "info"
+	format = "logfmt"
+}
+
+loki.source.syslog "hsm" {
+	listener {
+		address                = "0.0.0.0:6514"
+		protocol               = "tcp"
+		use_incoming_timestamp = true
+		labels                 = {job = "hsm-syslog"}
+
+		label_structured_data = true
+
+		// Server-side TLS. Alloy's syslog listener does not verify client certificates, so allow only the HSM
+		// and auth-host networks to reach 6514 (firewall or security group). Where senders must present client
+		// certificates, terminate mutual TLS on an rsyslog or syslog-ng relay in front of the collectors.
+		tls_config {
+			cert_file   = "/etc/alloy/tls/collector.pem"
+			key_file    = "/etc/alloy/tls/collector-key.pem"
+			min_version = "TLS12"
+		}
+	}
+	relabel_rules = loki.relabel.hsm.rules
+	forward_to    = [loki.write.default.receiver]
+}
+
+// Labels kept small and bounded: hsm, host, app, level, event. Everything else stays in the line.
+loki.relabel "hsm" {
+	forward_to = []
+
+	rule {
+		source_labels = ["__syslog_message_hostname"]
+		target_label  = "host"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_app_name"]
+		target_label  = "app"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_severity"]
+		target_label  = "level"
+	}
+	// the HSM is the sending host for HSM messages, and a structured-data field for probe messages
+	rule {
+		source_labels = ["__syslog_message_app_name", "__syslog_message_hostname"]
+		regex         = "atalla;(.+)"
+		target_label  = "hsm"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_sd_probe_32473_hsm"]
+		regex         = "(.+)"
+		target_label  = "hsm"
+	}
+
+	rule {
+		source_labels = ["__syslog_message_sd_atalla_32473_event", "__syslog_message_sd_probe_32473_event"]
+		separator     = ""
+		regex         = "(.+)"
+		target_label  = "event"
+	}
+}
+
+loki.write "default" {
+	endpoint {
+		url = "https://loki.example.com/loki/api/v1/push"
+
+		tls_config {
+			ca_file = "/etc/alloy/tls/ca.pem"
+		}
+	}
+	external_labels = {collector = sys.env("HOSTNAME")}
+}

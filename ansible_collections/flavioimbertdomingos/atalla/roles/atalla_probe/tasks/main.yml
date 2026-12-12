@@ -55,6 +55,7 @@
          + ['--prom-textfile', atalla_probe_textfile_dir ~ '/atalla_probe_' ~ item.name ~ '.prom'] }}
   environment:
     ATALLA_EXPECT_MFK_CHECK: "{{ item.expect_mfk_check | default('') }}"
+    ATALLA_PROBE_SYSLOG: "{{ atalla_probe_syslog }}"
   loop: "{{ atalla_probe_targets }}"
   loop_control:
     label: "{{ item.name }}"
@@ -93,6 +94,7 @@
         dest: "{{ atalla_probe_dir }}/{{ item.name }}.env"
         content: |
           ATALLA_EXPECT_MFK_CHECK={{ item.expect_mfk_check | default('') }}
+          ATALLA_PROBE_SYSLOG={{ atalla_probe_syslog }}
           ATALLA_PROBE_ARGS={{ _atalla_probe_args[item.name] | map('quote') | join(' ') }}
         mode: "0600"
       loop: "{{ atalla_probe_targets }}"
