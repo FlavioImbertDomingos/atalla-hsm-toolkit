@@ -50,7 +50,11 @@ OKFAIL = vmap((1, "OK", GREEN), (0, "FAIL", RED))
 MATCH = vmap((1, "MATCH", GREEN), (0, "MISMATCH", RED))
 PASSFAIL = vmap((1, "PASS", GREEN), (0, "FAIL", RED))
 PENDING = vmap((0, "none", GREEN), (1, "LOADED", AMBER))
-NOTLS = [{"type": "special", "options": {"match": "null+nan", "result": {"text": "no TLS", "color": "transparent", "index": 0}}}]
+# A tile with nothing to report returns a sentinel through "or vector(...)", so it can show a neutral word
+# instead of the colour of its lowest threshold (red), which would look like a failure.
+NOT_SET = -99999
+NOTLS = vmap((NOT_SET, "no TLS", "transparent"))
+NOTLS_CELL = [{"type": "special", "options": {"match": "null+nan", "result": {"text": "no TLS", "color": "transparent", "index": 0}}}]
 
 
 def panel(kind, title, x, y, w, h, targets, desc, defaults=None, options=None, **extra):
@@ -168,9 +172,11 @@ panels += [
     stat("Self test", f"min(atalla_selftest_ok{{{F}}})", 15, y,
          "9A CRYPTO on every unit that has collect_selftest enabled.", mappings=PASSFAIL,
          steps=[(RED, None), (GREEN, 1)]),
-    stat("Stored key check", f"min(atalla_key_check_ok{{{F}}})", 18, y,
-         "The exporter's test AKB still gives its recorded check digits (7E) on every unit that has one.",
-         mappings=OKFAIL, steps=[(RED, None), (GREEN, 1)]),
+    stat("Stored key check", f"min(atalla_key_check_ok{{{F}}}) or vector({NOT_SET})", 18, y,
+         "The exporter's test AKB still gives its recorded check digits (7E) on every unit that has one. "
+         "\"not set\" means no unit has a test_akb configured.",
+         mappings=vmap((1, "OK", GREEN), (0, "FAIL", RED), (NOT_SET, "not set", "transparent")),
+         steps=[(RED, None), (GREEN, 1)]),
     stat("Alerts firing", 'count(ALERTS{alertname=~"Atalla.*", alertstate="firing"}) or vector(0)', 21, y,
          "Atalla alerts firing now. The table below lists them.", steps=[(GREEN, None), (AMBER, 1), (RED, 3)]),
 ]
@@ -191,9 +197,9 @@ panels += [
     stat("Error replies", f"sum(increase(atalla_command_errors_total{{{F}}}[$__range])) or vector(0)", 16, y,
          "Error replies (<00#TTFF#>) to the exporter in the selected range: disabled commands or rejected keys.",
          w=4, decimals=0, steps=[(GREEN, None), (AMBER, 1)]),
-    stat("TLS days left (soonest)", f"min(atalla:tls_certificate_days_until_expiry{{{F}}})", 20, y,
+    stat("TLS days left (soonest)", f"min(atalla:tls_certificate_days_until_expiry{{{F}}}) or vector({NOT_SET})", 20, y,
          "Days until the first host port certificate expires. Warning under 30, critical under 7.", w=4,
-         unit="suffix: days", decimals=0, steps=[(RED, None), (AMBER, 7), (GREEN, 30)], nodata="no TLS"),
+         unit="suffix: days", decimals=0, steps=[(RED, None), (AMBER, 7), (GREEN, 30)], mappings=NOTLS),
 ]
 y += 4
 
@@ -245,7 +251,7 @@ panels.append(table(
      colored("Key check", OKFAIL), colored("Status port", UPDOWN),
      colored("Echo", unit="s", steps=[(GREEN, None), (AMBER, 0.2), (RED, 0.5)]),
      colored("Availability", unit="percentunit", decimals=2, steps=[(RED, None), (AMBER, 0.99), (GREEN, 0.999)]),
-     colored("TLS days", mappings=NOTLS, unit="suffix: d", decimals=0, steps=[(RED, None), (AMBER, 7), (GREEN, 30)]),
+     colored("TLS days", mappings=NOTLS_CELL, unit="suffix: d", decimals=0, steps=[(RED, None), (AMBER, 7), (GREEN, 30)]),
      {"matcher": {"id": "byName", "options": "MFK"},
       "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "color", "value": {
           "mode": "fixed", "fixedColor": "text"}}]},

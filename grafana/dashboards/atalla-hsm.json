@@ -597,7 +597,7 @@
       "id": 8,
       "type": "stat",
       "title": "Stored key check",
-      "description": "The exporter's test AKB still gives its recorded check digits (7E) on every unit that has one.",
+      "description": "The exporter's test AKB still gives its recorded check digits (7E) on every unit that has one. \"not set\" means no unit has a test_akb configured.",
       "gridPos": {
         "x": 18,
         "y": 1,
@@ -614,7 +614,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "min(atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "expr": "min(atalla_key_check_ok{fleet=~\"$fleet\", hsm=~\"$hsm\"}) or vector(-99999)",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
@@ -653,6 +653,11 @@
                   "text": "FAIL",
                   "color": "red",
                   "index": 1
+                },
+                "-99999": {
+                  "text": "not set",
+                  "color": "transparent",
+                  "index": 2
                 }
               }
             }
@@ -1124,7 +1129,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "min(atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"})",
+          "expr": "min(atalla:tls_certificate_days_until_expiry{fleet=~\"$fleet\", hsm=~\"$hsm\"}) or vector(-99999)",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
@@ -1150,11 +1155,23 @@
               }
             ]
           },
-          "noValue": "no TLS",
+          "noValue": "n/a",
           "color": {
             "mode": "thresholds"
           },
           "unit": "suffix: days",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-99999": {
+                  "text": "no TLS",
+                  "color": "transparent",
+                  "index": 0
+                }
+              }
+            }
+          ],
           "decimals": 0
         },
         "overrides": []
