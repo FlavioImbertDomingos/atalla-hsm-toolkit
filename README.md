@@ -5,7 +5,7 @@ Three parts that share one mock HSM and one test suite:
 
 ![The probe, the exporter and Ansible around a fleet of three Atallas: a healthy fleet, one unit on the wrong MFK, then a full MFK change](docs/img/atalla-toolkit-3d.gif)
 
-The loop above is rendered from an interactive 3D page,(https://flavioimbertdomingos.github.io/atalla-hsm-toolkit/3d/) .
+The loop above is rendered from an [interactive 3D page](https://flavioimbertdomingos.github.io/atalla-hsm-toolkit/3d/) (source: [docs/3d/index.html](docs/3d/index.html)).
 [docs/ANIMATION.md](docs/ANIMATION.md) explains each scene and how to open the page or regenerate the GIF.
 
 | Part | What it does |
