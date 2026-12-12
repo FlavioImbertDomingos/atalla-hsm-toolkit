@@ -14,10 +14,10 @@ down: ## Stop everything
 	docker compose down
 
 story: ## The story without Docker (starts three local mocks)
-	@for i in 1 2 3; do MOCK_PORT=1700$$i MOCK_STATUS_PORT=0 MOCK_CONTROL_PORT=1708$$i MOCK_SERIAL=AT1K-00012$$i python3 mock-atalla/atalla_mock.py >/tmp/atalla-mock$$i.log 2>&1 & done; sleep 1; \
+	@pids=""; for i in 1 2 3; do MOCK_PORT=1700$$i MOCK_STATUS_PORT=0 MOCK_CONTROL_PORT=1708$$i MOCK_SERIAL=AT1K-00012$$i python3 mock-atalla/atalla_mock.py >/tmp/atalla-mock$$i.log 2>&1 & pids="$$pids $$!"; done; sleep 1; \
 	HSM1=127.0.0.1:17001 HSM2=127.0.0.1:17002 HSM3=127.0.0.1:17003 \
 	CTL1=http://127.0.0.1:17081 CTL2=http://127.0.0.1:17082 CTL3=http://127.0.0.1:17083 sh demo/run.sh; rc=$$?; \
-	pkill -f mock-atalla/atalla_mock.py; exit $$rc
+	kill $$pids 2>/dev/null; exit $$rc
 
 scenario: ## Break a mock in the stack: make scenario H=3 S=wrong-mfk
 	python3 demo/mockctl.py http://localhost:708$(H) scenario $(S)
