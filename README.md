@@ -13,6 +13,13 @@ Three parts that share one mock HSM and one test suite:
 The loop above is rendered from an [interactive 3D page](https://flavioimbertdomingos.github.io/atalla-hsm-toolkit/3d/) (source: [docs/3d/index.html](docs/3d/index.html)).
 [docs/ANIMATION.md](docs/ANIMATION.md) explains each scene and how to open the page or regenerate the GIF.
 
+[![Video walkthrough, 3 minutes: a healthy fleet, one unit on the wrong MFK, then the MFK change with Ansible](docs/img/walkthrough-poster.png)](https://flavioimbertdomingos.github.io/atalla-hsm-toolkit/video/walkthrough.mp4)
+
+A three-minute [video walkthrough](https://flavioimbertdomingos.github.io/atalla-hsm-toolkit/video/walkthrough.mp4)
+([docs/video/walkthrough.mp4](docs/video/walkthrough.mp4)) runs the same story on the running Docker stack and mock HSMs: the Grafana
+dashboard, the alerts reaching the Jira, PagerDuty and Slack stand-ins, and the Ansible output from
+`docker compose run --rm demo`. Captions are burned in; the narration is an ElevenLabs synthetic voice.
+
 | Part | What it does |
 | --- | --- |
 | `probe/probe_atalla.py` | Synthetic transaction from the auth host: echo, MFK check digits against the ceremony record, a stored key that must still open, key generation, a PIN translation. Stdlib Python, one file, JSON out, Prometheus textfile out. |

@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- A three-minute video walkthrough (`docs/video/walkthrough.mp4`, served by GitHub Pages) filmed on the
+  running stack, with captions and a poster image linked from the README.
 - Interactive 3D page (`docs/3d/index.html`, three.js) showing the toolkit in seven scenes, the GIF and still
   rendered from it for the README, `scripts/render_animation.py` to regenerate them, and `docs/ANIMATION.md`.
 
