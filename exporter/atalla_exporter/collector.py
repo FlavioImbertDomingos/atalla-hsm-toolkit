@@ -14,11 +14,14 @@ the scrape goes on. Nothing is cached between scrapes.
 
 MFK check digits are published as a label. They are designed to be shared (they go on ceremony
 forms and partner key exchange letters) and they are what lets one PromQL expression find an HSM
-whose MFK differs from the rest of its fleet.
+whose MFK differs from the rest of its fleet. With `check_digits: masked` the labels carry a keyed
+hash instead (see config.py); the comparison with the ceremony record still uses the real values.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import threading
 import time
@@ -127,6 +130,13 @@ class AtallaCollector:
         self._lock = threading.Lock()
         self._extra = sorted({k for h in config.hsms for k in h.labels})
 
+    def _cd(self, digits: str) -> str:
+        """The check digits as they appear in a label: as is, or a keyed hash when masked."""
+        if self.config.check_digits != "masked" or not digits:
+            return digits
+        mac = hmac.new(self.config.check_digits_key, digits.upper().encode(), hashlib.sha256)
+        return "h:" + mac.hexdigest()[:12]
+
     def describe(self):
         return []
 
@@ -217,13 +227,14 @@ class AtallaCollector:
             if r.identity:
                 info.add_metric(V(cfg, [r.identity["product"], r.identity["software"], r.identity["serial"]]), 1.0)
             if r.mfk is not None:
-                mfk.add_metric(V(cfg, [r.mfk]), 1.0)
+                mfk.add_metric(V(cfg, [self._cd(r.mfk)]), 1.0)
                 pmfk.add_metric(V(cfg, []), 1.0 if r.pmfk else 0.0)
                 if r.pmfk:
-                    pmfk_info.add_metric(V(cfg, [r.pmfk]), 1.0)
+                    pmfk_info.add_metric(V(cfg, [self._cd(r.pmfk)]), 1.0)
                 if cfg.expect_mfk_check:
                     match.add_metric(
-                        V(cfg, [cfg.expect_mfk_check]), 1.0 if check_matches(cfg.expect_mfk_check, r.mfk) else 0.0
+                        V(cfg, [self._cd(cfg.expect_mfk_check)]),
+                        1.0 if check_matches(cfg.expect_mfk_check, r.mfk) else 0.0,
                     )
             if r.selftest is not None:
                 selftest.add_metric(V(cfg, []), 1.0 if r.selftest else 0.0)

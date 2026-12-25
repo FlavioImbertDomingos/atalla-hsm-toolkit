@@ -192,6 +192,9 @@ Start with [docs/REAL-HSM.md](docs/REAL-HSM.md): which commands to ask the secur
 for the monitoring client, how to check the field layouts against the Atalla command reference for your
 software version, and the order to roll things out in (exporter read-only first, MFK tooling last).
 
+[docs/PRODUCTION.md](docs/PRODUCTION.md) covers production: an architecture diagram, 90 HSMs with
+30 different MFKs as 30 fleets, where the probe should run, every file to change, and the rollout order.
+
 ## Honesty section
 
 Built and tested against the bundled mock, not a real Atalla. The framing (`<`, `#`, `>`, response number

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Production deployment: 90 Atalla HSMs in 30 fleets, probes in the application VLAN, one exporter per data center, Prometheus, Alertmanager, Loki and Grafana, with PagerDuty, Slack, Jira and the SIEM" viewBox="0 0 680 625" width="680" height="625" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="680" height="625" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5E5E5E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<style>
+.c{fill:none;stroke:#878787;stroke-width:0.7;stroke-dasharray:4 3}
+.g{fill:#F4F4F4;stroke:#878787;stroke-width:0.6}
+.t{fill:#E1F5EE;stroke:#0F6E56;stroke-width:0.6}
+.p{fill:#EEEDFE;stroke:#534AB7;stroke-width:0.6}
+.h{font-size:14px;font-weight:600;fill:#1d232c}
+.s{font-size:12px;fill:#55606e}
+.ht{font-size:14px;font-weight:600;fill:#085041}.st{font-size:12px;fill:#0F6E56}
+.hp{font-size:14px;font-weight:600;fill:#3C3489}.sp{font-size:12px;fill:#534AB7}
+.l{stroke:#5E5E5E;stroke-width:1.2;fill:none}
+</style>
+<rect class="c" x="40" y="40" width="600" height="110" rx="16"/>
+<text class="h" x="60" y="66">HSM network: 90 Atalla units in 30 fleets</text>
+<rect class="g" x="60" y="80" width="170" height="56" rx="8"/><text class="h" x="145" y="103" text-anchor="middle">auth-prod-us</text><text class="s" x="145" y="122" text-anchor="middle">MFK 08D7B4, 3 units</text>
+<rect class="g" x="255" y="80" width="170" height="56" rx="8"/><text class="h" x="340" y="103" text-anchor="middle">auth-prod-eu</text><text class="s" x="340" y="122" text-anchor="middle">MFK 5C19E0, 3 units</text>
+<rect class="g" x="450" y="80" width="170" height="56" rx="8"/><text class="h" x="535" y="103" text-anchor="middle">28 more fleets</text><text class="s" x="535" y="122" text-anchor="middle">84 units</text>
+<text class="s" x="275" y="179" text-anchor="end">host port 7000, TLS</text>
+<line class="l" x1="285" y1="240" x2="285" y2="154" marker-end="url(#a)"/>
+<line class="l" x1="400" y1="240" x2="400" y2="154" marker-end="url(#a)"/>
+<rect class="c" x="40" y="200" width="290" height="110" rx="16"/>
+<text class="h" x="60" y="226">App VLAN (auth hosts)</text>
+<rect class="t" x="60" y="240" width="250" height="56" rx="8"/><text class="ht" x="185" y="263" text-anchor="middle">probe + node_exporter</text><text class="st" x="185" y="282" text-anchor="middle">systemd timer, every 2 min</text>
+<rect class="c" x="350" y="200" width="290" height="110" rx="16"/>
+<text class="h" x="620" y="226" text-anchor="end">Monitoring, one per DC</text>
+<rect class="t" x="370" y="240" width="250" height="56" rx="8"/><text class="ht" x="495" y="263" text-anchor="middle">atalla-exporter :9742</text><text class="st" x="495" y="282" text-anchor="middle">00, 9A, 7E to every unit</text>
+<path class="l" d="M100 390 L100 300" marker-end="url(#a)"/>
+<path class="l" d="M160 390 L160 330 L430 330 L430 300" marker-end="url(#a)"/>
+<path class="l" d="M640 95 L660 95 L660 340 L412 340 L412 386" marker-end="url(#a)"/>
+<text class="s" x="560" y="326" text-anchor="middle">syslog, TLS 6514</text>
+<rect class="c" x="40" y="350" width="600" height="116" rx="16"/>
+<text class="h" x="620" y="376" text-anchor="end">Observability platform</text>
+<rect class="g" x="60" y="390" width="125" height="56" rx="8"/><text class="h" x="122" y="413" text-anchor="middle">Prometheus</text><text class="s" x="122" y="432" text-anchor="middle">16 alert rules</text>
+<line class="l" x1="185" y1="418" x2="203" y2="418" marker-end="url(#a)"/>
+<rect class="g" x="205" y="390" width="125" height="56" rx="8"/><text class="h" x="267" y="413" text-anchor="middle">Alertmanager</text><text class="s" x="267" y="432" text-anchor="middle">routes alerts</text>
+<line class="l" x1="350" y1="418" x2="332" y2="418" marker-end="url(#a)"/>
+<rect class="g" x="350" y="390" width="125" height="56" rx="8"/><text class="h" x="412" y="413" text-anchor="middle">Alloy + Loki</text><text class="s" x="412" y="432" text-anchor="middle">syslog, 13 months</text>
+<rect class="g" x="495" y="390" width="125" height="56" rx="8"/><text class="h" x="557" y="413" text-anchor="middle">Grafana</text><text class="s" x="557" y="432" text-anchor="middle">dashboard + logs</text>
+<line class="l" x1="250" y1="446" x2="115" y2="508" marker-end="url(#a)"/>
+<line class="l" x1="267" y1="446" x2="264" y2="508" marker-end="url(#a)"/>
+<line class="l" x1="284" y1="446" x2="410" y2="508" marker-end="url(#a)"/>
+<line class="l" x1="430" y1="446" x2="565" y2="508" marker-end="url(#a)"/>
+<rect class="p" x="40" y="512" width="135" height="56" rx="8"/><text class="hp" x="107" y="535" text-anchor="middle">PagerDuty</text><text class="sp" x="107" y="554" text-anchor="middle">critical pages</text>
+<rect class="p" x="195" y="512" width="135" height="56" rx="8"/><text class="hp" x="262" y="535" text-anchor="middle">Slack</text><text class="sp" x="262" y="554" text-anchor="middle">two channels</text>
+<rect class="p" x="350" y="512" width="135" height="56" rx="8"/><text class="hp" x="417" y="535" text-anchor="middle">Jira</text><text class="sp" x="417" y="554" text-anchor="middle">tickets, audits</text>
+<rect class="p" x="505" y="512" width="135" height="56" rx="8"/><text class="hp" x="572" y="535" text-anchor="middle">SIEM</text><text class="sp" x="572" y="554" text-anchor="middle">system of record</text>
+<rect class="t" x="40" y="594" width="14" height="14" rx="3"/><text class="s" x="62" y="606">Toolkit (this repo)</text>
+<rect class="g" x="200" y="594" width="14" height="14" rx="3"/><text class="s" x="222" y="606">HSMs and standard platform</text>
+<rect class="p" x="410" y="594" width="14" height="14" rx="3"/><text class="s" x="432" y="606">External services</text>
+</svg>

@@ -16,8 +16,15 @@
   four log alert rules, an audit log row on the dashboard, optional Wazuh decoders and rules.
   `tests/test_logging.py` runs the real Loki 3.7.11 and Alloy 1.22.1; `tests/test_wazuh.py` checks the patterns.
 - `docs/ALERTING.md`, `docs/LOGGING.md`; Grafana screenshots in the README.
+- `docs/PRODUCTION.md`: production architecture diagram, fleets for sites with many MFKs, where the probe runs
+  (application servers or a canary VM in their VLAN), the files to change and the rollout order.
+- Exporter `check_digits: masked`: labels carry an HMAC-SHA256 of the MFK check digits instead of the values,
+  so sites that keep check digits out of monitoring keep the fleet checks. Role variables
+  `atalla_exporter_check_digits` and `atalla_exporter_check_digits_key`.
 
 ### Changed
+- Jira incidents are grouped by alert and fleet, not per HSM: a fault across a fleet opens one ticket that
+  lists every unit. PagerDuty and Slack still notify per unit.
 - Grafana dashboard rebuilt to cover every exporter metric, recording rule and probe series: firing alerts
   table, per-HSM status table, state timelines for host port, status port, MFK match, pending MFK, key check
   and self test, probe step results, exporter health, a Prometheus datasource selector, and annotations for

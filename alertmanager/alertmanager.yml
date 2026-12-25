@@ -1,7 +1,7 @@
 # Alertmanager for Atalla alerts: who hears about what, and where it is recorded.
 #
 #   critical               -> PagerDuty (page on-call)                         + Jira + Slack #hsm-alerts
-#   warning                -> Jira ticket (opened, updated, resolved, reopened) + Slack #hsm-alerts
+#   warning                -> Jira ticket per alert and fleet (opened, updated, resolved, reopened) + Slack
 #   info                   -> Slack #hsm-alerts only
 #   key and MFK alerts     -> also Slack #hsm-key-custodians (they hold the ceremony records)
 #   MFK and policy events  -> Jira audit task (from the HSM log), open until a person links the approved change
@@ -51,8 +51,11 @@ route:
       repeat_interval: 8760h
       continue: true
 
+    # One incident per alert and fleet, not per HSM: a network fault across a fleet of 30 units opens
+    # one ticket listing every unit, while PagerDuty and Slack above still name each unit.
     - matchers: ['severity =~ "critical|warning"', 'alertname !~ "AtallaMasterKeyEvent|AtallaSecurityPolicyChanged"']
       receiver: jira-hsm
+      group_by: ["alertname", "fleet"]
       repeat_interval: 24h
       continue: true
 

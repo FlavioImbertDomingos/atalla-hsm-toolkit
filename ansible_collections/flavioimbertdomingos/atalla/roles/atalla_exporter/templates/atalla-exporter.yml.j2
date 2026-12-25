@@ -3,5 +3,9 @@ exporter:
   port: {{ atalla_exporter_port }}
   listen_address: {{ atalla_exporter_listen_address }}
   log_level: {{ atalla_exporter_log_level }}
+  check_digits: {{ atalla_exporter_check_digits }}
+{% if atalla_exporter_check_digits == 'masked' %}
+  check_digits_key_file: {{ atalla_exporter_config_dir }}/check-digits.key
+{% endif %}
 hsms:
 {{ atalla_exporter_hsms | to_nice_yaml(indent=2) | indent(2, true) }}

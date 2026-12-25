@@ -5,6 +5,12 @@ atalla_exporter_config_dir: /etc/atalla-exporter
 atalla_exporter_port: 9742
 atalla_exporter_listen_address: 0.0.0.0
 atalla_exporter_log_level: INFO
+
+# MFK check digits in metric labels: full (default) or masked (keyed hash, see the exporter README).
+# For masked, pass at least 16 random bytes in atalla_exporter_check_digits_key, from Ansible Vault
+# or your secret store. The role writes it to a 0640 file the exporter reads.
+atalla_exporter_check_digits: full
+atalla_exporter_check_digits_key: ""
 atalla_exporter_python: /usr/bin/python3
 
 # Where pip installs the exporter from. A local checkout on the controller wins when set.

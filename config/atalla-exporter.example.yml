@@ -9,6 +9,12 @@ exporter:
   listen_address: 0.0.0.0
   log_level: INFO
   max_workers: 8              # HSMs scraped in parallel
+  # MFK check digits in labels: "full" (default) or "masked". Masked publishes a keyed hash
+  # (HMAC-SHA256) instead: equal values still give equal labels, so the fleet checks work, but
+  # nobody reading Prometheus or Grafana sees the digits. The key file holds 16+ random bytes,
+  # e.g. `openssl rand -hex 32 > check-digits.key`; deliver it like any other secret.
+  # check_digits: masked
+  # check_digits_key_file: /config/check-digits.key
 
 hsms:
   - name: phx-hsm-01          # the `hsm` label

@@ -33,6 +33,23 @@
     group: "{{ atalla_exporter_user }}"
     mode: "0750"
 
+- name: Check digits masking needs a key of 16 bytes or more
+  ansible.builtin.assert:
+    that: atalla_exporter_check_digits != 'masked' or (atalla_exporter_check_digits_key | length) >= 16
+    fail_msg: "atalla_exporter_check_digits: masked needs atalla_exporter_check_digits_key (16+ bytes)"
+    quiet: true
+
+- name: Check digits masking key
+  ansible.builtin.copy:
+    content: "{{ atalla_exporter_check_digits_key }}"
+    dest: "{{ atalla_exporter_config_dir }}/check-digits.key"
+    owner: root
+    group: "{{ atalla_exporter_user }}"
+    mode: "0640"
+  no_log: true
+  when: atalla_exporter_check_digits == 'masked'
+  notify: Restart atalla-exporter
+
 - name: Configuration
   ansible.builtin.template:
     src: atalla-exporter.yml.j2

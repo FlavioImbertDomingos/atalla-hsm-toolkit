@@ -287,3 +287,40 @@ def test_master_key_event_opens_an_audit_task_that_is_not_closed_automatically(s
     time.sleep(5)
     (issue,) = get(rc + "/mock/issues")
     assert issue["status"] == "Open"  # a person closes it after linking the change
+
+
+@need_am
+def test_one_jira_incident_per_fleet_but_one_page_per_unit(stack):
+    """Three units of one fleet go down together: three pages, one Jira incident that lists all three."""
+    am, rc, log = stack
+    now = datetime.now(UTC)
+    alerts = [
+        {
+            "labels": {"alertname": "AtallaHostPortDown", "severity": "critical", "fleet": "auth-prod", "hsm": h},
+            "annotations": {"summary": f"Atalla {h} host port is not answering", "description": f"{h} is down."},
+            "startsAt": (now - timedelta(minutes=5)).isoformat(),
+        }
+        for h in ("phx-hsm-01", "phx-hsm-02", "dal-hsm-01")
+    ]
+    req = urllib.request.Request(
+        am + "/api/v2/alerts",
+        data=json.dumps(alerts).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(req, timeout=5)
+    ev = wait_for(
+        rc,
+        lambda e: (
+            sum(1 for x in e if x["service"] == "pagerduty" and x.get("action") == "trigger") == 3
+            and any(x["service"] == "jira" and x.get("action") == "create" for x in e)
+        ),
+        "three pages and a ticket",
+        log,
+    )
+    pages = {x["summary"] for x in ev if x["service"] == "pagerduty"}
+    assert all(any(h in p for p in pages) for h in ("phx-hsm-01", "phx-hsm-02", "dal-hsm-01"))
+    time.sleep(3)  # one more group interval: still a single ticket
+    (issue,) = get(rc + "/mock/issues")
+    assert issue["summary"] == "[CRITICAL] AtallaHostPortDown on 3 units in fleet auth-prod"
+    assert all(h in issue["description"] for h in ("phx-hsm-01", "phx-hsm-02", "dal-hsm-01"))

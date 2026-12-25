@@ -39,8 +39,11 @@ route:
       repeat_interval: 8760h
       continue: true
 
+    # One incident per alert and fleet, not per HSM: a network fault across a fleet of 30 units opens
+    # one ticket listing every unit, while PagerDuty and Slack above still name each unit.
     - matchers: ['severity =~ "critical|warning"', 'alertname !~ "AtallaMasterKeyEvent|AtallaSecurityPolicyChanged"']
       receiver: jira-hsm
+      group_by: ["alertname", "fleet"]
       repeat_interval: 24h
       continue: true
 

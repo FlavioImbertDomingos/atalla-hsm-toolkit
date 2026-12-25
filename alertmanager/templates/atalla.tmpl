@@ -7,7 +7,7 @@
 {{ define "atalla.repo_url" }}https://github.com/FlavioImbertDomingos/atalla-hsm-toolkit/blob/main/docs{{ end }}
 
 {{ define "atalla.where" -}}
-{{ if .CommonLabels.hsm }}{{ .CommonLabels.hsm }}{{ else if .CommonLabels.fleet }}fleet {{ .CommonLabels.fleet }}{{ else }}monitoring{{ end }}
+{{ if .CommonLabels.hsm }}{{ .CommonLabels.hsm }}{{ else if .CommonLabels.fleet }}{{ if gt (len .Alerts) 1 }}{{ len .Alerts }} units in {{ end }}fleet {{ .CommonLabels.fleet }}{{ else }}monitoring{{ end }}
 {{- end }}
 
 {{ define "atalla.title" -}}

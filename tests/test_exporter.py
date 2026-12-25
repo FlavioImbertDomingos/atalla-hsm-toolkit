@@ -142,3 +142,50 @@ def test_config_file_and_errors(tmp_path, monkeypatch):
         hsm_from_dict({"name": "x"})
     with pytest.raises(ConfigError):
         hsm_from_dict({"name": "x", "host": "h", "test_akb": "1DUNE000,AA,BB"})
+
+
+def test_masked_check_digits(atalla, tmp_path):
+    """check_digits: masked hides the values but keeps the fleet checks and the ceremony match."""
+    key = tmp_path / "cd.key"
+    key.write_text("a-site-secret-of-at-least-16-bytes\n")
+    cfg = tmp_path / "c.yml"
+    a, b, c = atalla(), atalla(), atalla()
+    c.scenario("wrong-mfk")
+    rows = "".join(
+        f"  - {{name: {n}, host: 127.0.0.1, port: {m.port}, status_port: 0, fleet: auth-prod, expect_mfk_check: {MFK_CD}}}\n"
+        for n, m in (("hsm1", a), ("hsm2", b), ("hsm3", c))
+    )
+    cfg.write_text(f"exporter: {{check_digits: masked, check_digits_key_file: {key}}}\nhsms:\n{rows}")
+    reg = CollectorRegistry()
+    reg.register(AtallaCollector(load_from_file(str(cfg))))
+    out = generate_latest(reg).decode()
+
+    assert MFK_CD not in out  # neither the reported value nor the ceremony value
+    labels = {
+        line.split('hsm="')[1].split('"')[0]: line.split('check_digits="')[1].split('"')[0]
+        for line in out.splitlines()
+        if line.startswith("atalla_mfk_info{")
+    }
+    assert all(v.startswith("h:") and len(v) == 14 for v in labels.values())
+    assert labels["hsm1"] == labels["hsm2"] != labels["hsm3"]  # AtallaFleetMfkDiverged still counts 2
+    match = {  # compared on the real values, so the ceremony check still works
+        line.split('hsm="')[1].split('"')[0]: float(line.rsplit(" ", 1)[1])
+        for line in out.splitlines()
+        if line.startswith("atalla_mfk_check_match{")
+    }
+    assert match == {"hsm1": 1.0, "hsm2": 1.0, "hsm3": 0.0}
+
+
+def test_masked_check_digits_config_errors(tmp_path):
+    short = tmp_path / "short.key"
+    short.write_text("too-short")
+    base = "hsms:\n  - {name: a, host: 10.0.0.1}\n"
+    for exporter, msg in (
+        ("{check_digits: masked}", "needs check_digits_key_file"),
+        (f"{{check_digits: masked, check_digits_key_file: {short}}}", "at least 16 bytes"),
+        ("{check_digits: hidden}", "must be one of"),
+    ):
+        cfg = tmp_path / "c.yml"
+        cfg.write_text(f"exporter: {exporter}\n{base}")
+        with pytest.raises(ConfigError, match=msg):
+            load_from_file(str(cfg))

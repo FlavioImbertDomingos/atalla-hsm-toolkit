@@ -7,7 +7,7 @@ where it is recorded.
 ```
  Prometheus rules ─┐                      ┌─ PagerDuty      critical: page on-call, auto-resolve
                    ├─> Alertmanager (HA) ─┼─ Slack          #hsm-alerts (all), #hsm-key-custodians (key alerts)
- Loki log rules ───┘                      ├─ Jira           incident per alert group: open, update, resolve, reopen
+ Loki log rules ───┘                      ├─ Jira           incident per alert and fleet: open, update, resolve, reopen
                                           │                 audit task per MFK or policy event: closed by a person
                                           └─ dead man's     Watchdog every minute; silence means alerting is down
                                              switch
@@ -44,6 +44,12 @@ security incident.
 Inhibition keeps one cause from producing a page per symptom: a dead host port silences the latency, error,
 probe and status port alerts for that HSM; an MFK mismatch silences the stored key, probe, error and rejected
 key alerts it explains.
+
+Grouping differs by destination on purpose. PagerDuty and Slack group by alert, fleet and HSM, so on-call
+sees each unit by name. Jira incidents group by alert and fleet only: when a network fault takes down 30
+units of one fleet at once, that is one ticket listing all 30 (summary `[CRITICAL] AtallaHostPortDown on 30
+units in fleet auth-prod`), not 30 tickets. A single unit still gets a ticket named after it. To go back to
+one ticket per unit, remove `group_by` from the `jira-hsm` route.
 
 ## Message content
 

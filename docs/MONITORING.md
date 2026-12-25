@@ -17,7 +17,7 @@ Every series carries `hsm`, `fleet` and any `labels` from the config.
 | `atalla_status_port_up{port}` | gauge | TCP connect | status port accepts connections |
 | `atalla_command_latency_seconds{command}` | gauge | each command | round trip in the last scrape (`00`, `9A ID`, `9A KEY`, ...) |
 | `atalla_info{product,software,serial}` | gauge | `9A ID` | always 1 |
-| `atalla_mfk_info{check_digits}` | gauge | `9A KEY` | always 1; the label is the MFK check digits |
+| `atalla_mfk_info{check_digits}` | gauge | `9A KEY` | always 1; the label is the MFK check digits, or a keyed hash of them with `check_digits: masked` (exporter README) |
 | `atalla_mfk_check_match{expected}` | gauge | `9A KEY` | 1 if they match `expect_mfk_check` (only when configured) |
 | `atalla_pmfk_loaded` | gauge | `9A KEY` | 1 while a pending MFK is loaded |
 | `atalla_pmfk_info{check_digits}` | gauge | `9A KEY` | pending MFK check digits, only while loaded |

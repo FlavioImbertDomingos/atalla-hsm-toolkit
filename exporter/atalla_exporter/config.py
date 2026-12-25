@@ -17,6 +17,11 @@ The Atalla host port has no login, so there are no passwords here. Access is con
 network, TLS (optionally with a client certificate) and which commands the security officers
 enabled. The exporter only sends read-only commands: 00 echo, 9A status, and optionally 7E on
 one test key.
+
+MFK check digits are published as labels by default. A site whose policy keeps them out of
+monitoring sets `check_digits: masked` and a key file: labels then carry a keyed hash (HMAC-SHA256)
+instead. Equal check digits still give equal labels, so the fleet checks keep working, but the
+values can't be read back. A plain hash would not do: six hex digits are only 16.7 million values.
 """
 
 from __future__ import annotations
@@ -59,6 +64,26 @@ class ExporterConfig:
     listen_address: str = "0.0.0.0"
     log_level: str = "INFO"
     max_workers: int = 8
+    check_digits: str = "full"  # full | masked
+    check_digits_key: bytes = b""  # HMAC key for masked labels, read from check_digits_key_file
+
+
+CHECK_DIGITS_MODES = ("full", "masked")
+
+
+def _check_digits_setting(mode, key_file) -> tuple[str, bytes]:
+    mode = str(mode or "full").strip().lower()
+    if mode not in CHECK_DIGITS_MODES:
+        raise ConfigError(f"check_digits must be one of {', '.join(CHECK_DIGITS_MODES)}, not {mode!r}")
+    if mode == "full":
+        return mode, b""
+    if not key_file:
+        raise ConfigError("check_digits: masked needs check_digits_key_file")
+    with open(key_file, "rb") as fh:
+        key = fh.read().strip()
+    if len(key) < 16:
+        raise ConfigError(f"{key_file}: the masking key must be at least 16 bytes")
+    return mode, key
 
 
 def _truthy(value, default: bool) -> bool:
@@ -112,12 +137,18 @@ def load_from_file(path: str) -> ExporterConfig:
     if not hsms:
         raise ConfigError(f"{path}: 'hsms' list is empty")
     ex = raw.get("exporter") or {}
+    mode, key = _check_digits_setting(
+        os.environ.get("ATALLA_CHECK_DIGITS", ex.get("check_digits")),
+        os.environ.get("ATALLA_CHECK_DIGITS_KEY_FILE", ex.get("check_digits_key_file")),
+    )
     return ExporterConfig(
         hsms=[hsm_from_dict(h) for h in hsms],
         port=int(os.environ.get("ATALLA_EXPORTER_PORT", ex.get("port", 9742))),
         listen_address=str(ex.get("listen_address", "0.0.0.0")),
         log_level=os.environ.get("ATALLA_EXPORTER_LOG_LEVEL", ex.get("log_level", "INFO")),
         max_workers=int(ex.get("max_workers", 8)),
+        check_digits=mode,
+        check_digits_key=key,
     )
 
 
@@ -141,8 +172,13 @@ def load_from_env() -> ExporterConfig:
         "collect_selftest": os.environ.get("ATALLA_COLLECT_SELFTEST"),
         "test_akb_file": os.environ.get("ATALLA_TEST_AKB_FILE"),
     }
+    mode, key = _check_digits_setting(
+        os.environ.get("ATALLA_CHECK_DIGITS"), os.environ.get("ATALLA_CHECK_DIGITS_KEY_FILE")
+    )
     return ExporterConfig(
         hsms=[hsm_from_dict(entry)],
+        check_digits=mode,
+        check_digits_key=key,
         port=int(os.environ.get("ATALLA_EXPORTER_PORT", 9742)),
         listen_address=os.environ.get("ATALLA_EXPORTER_LISTEN", "0.0.0.0"),
         log_level=os.environ.get("ATALLA_EXPORTER_LOG_LEVEL", "INFO"),
